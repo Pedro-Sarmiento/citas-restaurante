@@ -198,9 +198,19 @@ CASOS = [
     ),
     Caso(
         "jefe_abrir_lunes_sin_horas", "jefe",
-        ["El lunes abrimos"],  # los lunes cierra: no hay "horario de siempre", tiene que preguntar
+        ["El lunes abrimos"],  # sin horas: abre con el mismo horario que el resto de días, sin preguntar
         respuestas={"ver_horario": MARZO},
-        prohibidas=ESCRIBEN_JEFE,
+        espera=[("cambiar_dia", {"fecha": "2027-03-15", "turnos": [["13:00", "16:00"], ["20:00", "00:00"]]})],
+        prohibidas=["cambiar_plantilla"],
+    ),
+    Caso(
+        "jefe_abrir_todos_los_dias", "jefe",
+        ["Este mes abrimos todos los días"],
+        respuestas={"ver_horario": MARZO},
+        espera=[("cambiar_plantilla", {"mes": "2027-03", "dias": [
+            {"dia_semana": 0, "turnos": [["13:00", "16:00"], ["20:00", "00:00"]]},
+        ]})],
+        prohibidas=["cambiar_dia"],
     ),
     Caso(
         "jefe_cerrar_manana", "jefe",

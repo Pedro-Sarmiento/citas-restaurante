@@ -32,7 +32,7 @@ def test_confirmacion_caducada_no_confirma(monkeypatch):
         AIMessage("¿en qué te ayudo?"),  # respuesta al mensaje tardío, tratado como nuevo
     ])
     monkeypatch.setattr(grafo, "ChatAnthropic", lambda **_: llm)
-    agente = grafo.crear_agente("t", [guardar], "Hoy es {ahora}. {proximos_dias}", InMemorySaver())
+    agente = grafo.crear_agente("t", [guardar], "Instrucciones", InMemorySaver())
 
     async def prueba():
         assert await agente.responder(1, "guárdalo") == "¿Confirmo?"
@@ -44,3 +44,31 @@ def test_confirmacion_caducada_no_confirma(monkeypatch):
         assert respuestas_a_la_pregunta == [grafo.SIN_RESPUESTA]  # el "sí" tardío no llegó a la herramienta
 
     asyncio.run(prueba())
+
+
+def test_el_prompt_no_cambia_y_la_hora_va_en_el_mensaje(monkeypatch):
+    """La API liga el razonamiento al prompt: si cambiara cada minuto, rechazaría el historial."""
+    from datetime import datetime
+
+    vistos = []
+
+    class LLMQueMira(LLMFalso):
+        async def ainvoke(self, mensajes, *args, **kwargs):
+            vistos.append(mensajes)
+            return await super().ainvoke(mensajes, *args, **kwargs)
+
+    llm = LLMQueMira(responses=[AIMessage("hola"), AIMessage("adiós")])
+    monkeypatch.setattr(grafo, "ChatAnthropic", lambda **_: llm)
+    agente = grafo.crear_agente("t", [], "Instrucciones", InMemorySaver())
+
+    async def prueba():
+        monkeypatch.setattr(grafo, "_fechas", lambda _: {"ahora": "domingo 13/12/2026 22:18", "proximos_dias": "…"})
+        await agente.responder(1, "buenas")
+        monkeypatch.setattr(grafo, "_fechas", lambda _: {"ahora": "domingo 13/12/2026 22:21", "proximos_dias": "…"})
+        await agente.responder(1, "una pregunta")
+
+    asyncio.run(prueba())
+    primera, segunda = vistos
+    assert primera[0] == segunda[0]  # mismo prompt de sistema aunque haya cambiado el minuto
+    assert segunda[1] == primera[1]  # el primer mensaje, intacto: la conversación solo crece por el final
+    assert segunda[3].content.startswith("[domingo 13/12/2026 22:21.")

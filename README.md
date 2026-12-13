@@ -42,10 +42,10 @@ Todas las decisiones, con su porqué: [docs/arquitectura.md](docs/arquitectura.m
 
 ## Calidad
 
-- **67 tests** (`uv run pytest`): dominio, SQL contra Postgres real, grafo con un LLM falso, bot, web, Calendar.
-- **Evals de los agentes** con el LLM de verdad, herramientas falsas y el reloj parado: 20 conversaciones × 3
+- **77 tests** (`uv run pytest`): dominio, SQL contra Postgres real, grafo con un LLM falso, bot, web, Calendar.
+- **Evals de los agentes** con el LLM de verdad, herramientas falsas y el reloj parado: 27 conversaciones × 3
   tiradas comprobadas con reglas (qué herramienta llama, con qué argumentos, que no invente horas).
-  Último resultado con Haiku: **59/60**, unos 4 céntimos la tirada. Los fallos de una tirada anterior llevaron a
+  Último resultado con Haiku: **81/81**, unos 7 céntimos la tirada. Los fallos de una tirada anterior llevaron a
   dos cambios de prompt, verificados con la siguiente.
 - **Guía end-to-end** manual: [docs/pruebas-e2e.md](docs/pruebas-e2e.md).
 

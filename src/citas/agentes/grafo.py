@@ -54,14 +54,22 @@ def crear_agente(
 ) -> Agente:
     """nombre separa las conversaciones de cada agente en la memoria (thread "cliente-123", "jefe-123").
 
-    prompt es una plantilla con {ahora}, {proximos_dias} y las claves de variables.
+    prompt es una plantilla con las claves de variables. Es fija durante toda la conversación: la fecha y la hora
+    no van aquí sino al principio de cada mensaje del usuario (ver responder).
     """
-    # parallel_tool_calls=False: una herramienta cada vez. Con dos interrupt() a la vez llegarían dos preguntas juntas.
-    llm = ChatAnthropic(model=config.MODELO, max_tokens=4096).bind_tools(herramientas, parallel_tool_calls=False)
+    # El razonamiento (thinking) de cada respuesta queda ligado a todo lo enviado antes: prompt y mensajes. Si el
+    # prompt cambia (una versión nueva desplegada), la API rechazaría el historial; con drop_block descarta ese
+    # razonamiento viejo y sigue. Por eso el prompt no lleva la hora: cambiaría cada minuto.
+    llm = ChatAnthropic(
+        model=config.MODELO,
+        max_tokens=4096,
+        betas=["thinking-binding-controls-2026-08-01"],
+        thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+    ).bind_tools(herramientas, parallel_tool_calls=False)  # una herramienta cada vez: dos interrupt() a la vez no
+    sistema = SystemMessage(prompt.format(**(variables or {})))
 
     async def agente(estado: MessagesState) -> dict:
         """Nodo 1: llama al LLM con las instrucciones y toda la conversación."""
-        sistema = SystemMessage(prompt.format(**_fechas(datetime.now(TZ)), **(variables or {})))
         return {"messages": [await llm.ainvoke([sistema, *estado["messages"]])]}  # se añade al final de la lista
 
     grafo = StateGraph(MessagesState)
@@ -97,7 +105,8 @@ def crear_agente(
         if estado.interrupts:  # había una pregunta "¿Confirmo...?" esperando: esto es la respuesta
             entrada = Command(resume=texto)
         else:
-            entrada = {"messages": [HumanMessage(texto)]}
+            f = _fechas(datetime.now(TZ))  # el mensaje se guarda tal cual: la conversación solo crece
+            entrada = {"messages": [HumanMessage(f"[{f['ahora']}. Próximos días: {f['proximos_dias']}]\n{texto}")]}
         salida = await app.ainvoke(entrada, _cfg(chat_id))
         if salida.get("__interrupt__"):  # una herramienta ha pausado para preguntar
             return salida["__interrupt__"][0].value
