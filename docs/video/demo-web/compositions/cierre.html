@@ -1,0 +1,39 @@
+<template>
+  <style>
+    @font-face { font-family: "Young Serif"; src: url("assets/fonts/young-serif.woff2") format("woff2"); font-weight: 400; }
+    @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("assets/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; }
+    #root { position: absolute; inset: 0; background: #f3ebdd; color: #4a3626; overflow: hidden; }
+    #cie-lockup { position: absolute; left: 0; right: 0; top: 380px; display: flex; align-items: center; justify-content: center; gap: 40px; }
+    #cie-marca { width: 132px; height: 132px; }
+    #cie-nombre { font-family: "Young Serif", serif; font-size: 132px; line-height: 1; letter-spacing: -0.01em; color: #4a3626; }
+    #cie-nombre .c { display: inline-block; white-space: pre; }
+    #cie-sub { position: absolute; left: 0; right: 0; top: 590px; text-align: center; font-family: "Atkinson Hyperlegible Next", sans-serif;
+      font-size: 44px; font-weight: 600; color: #7a5c43; }
+    #cie-pila { position: absolute; left: 0; right: 0; top: 668px; text-align: center; font-family: "Atkinson Hyperlegible Next", sans-serif;
+      font-size: 32px; color: #9a8166; }
+    .acento { color: #6f9150; }
+  </style>
+  <div data-hf-id="hf-n3qp" id="root" data-composition-id="cierre" data-width="1920" data-height="1080">
+    <div data-hf-id="hf-mwyh" id="cie-lockup">
+      <!-- la marca es la del favicon de la web: una mesa que se enciende en pistacho -->
+      <svg data-hf-id="hf-992o" id="cie-marca" viewBox="0 0 32 32" aria-hidden="true">
+        <defs data-hf-id="hf-mh0t"><clipPath data-hf-id="hf-1j8w" id="cie-llenado"><rect data-hf-id="hf-pil5" id="cie-nivel" x="0" y="32" width="32" height="32" /></clipPath></defs>
+        <rect data-hf-id="hf-z0l6" x="6" y="6" width="20" height="20" rx="3" fill="#a8c686" clip-path="url(#cie-llenado)" />
+        <rect data-hf-id="hf-730k" id="cie-borde" x="6" y="6" width="20" height="20" rx="3" fill="none" stroke="#7a5c43" stroke-width="2.5"
+          stroke-dasharray="80" stroke-dashoffset="80" />
+      </svg>
+      <div data-hf-id="hf-x5kk" id="cie-nombre"><span data-hf-id="hf-mttp" class="c">C</span><span data-hf-id="hf-0c8n" class="c">a</span><span data-hf-id="hf-t6q5" class="c">s</span><span data-hf-id="hf-ativ" class="c">a</span><span data-hf-id="hf-i298" class="c"> </span><span data-hf-id="hf-hnuc" class="c">P</span><span data-hf-id="hf-3iov" class="c">i</span><span data-hf-id="hf-vyvc" class="c">t</span></div>
+    </div>
+    <p data-hf-id="hf-t595" id="cie-sub">Citas · reservas por <span data-hf-id="hf-j5k7" class="acento">web</span> y Telegram</p>
+    <p data-hf-id="hf-8tgm" id="cie-pila">Python · Starlette · PostgreSQL · Google Calendar</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#cie-borde", { attr: { "stroke-dashoffset": 80 } }, { attr: { "stroke-dashoffset": 0 }, duration: 0.6, ease: "power2.inOut" }, 0.2);
+    tl.fromTo("#cie-nivel", { attr: { y: 32 } }, { attr: { y: 0 }, duration: 0.55, ease: "power2.inOut" }, 0.75);
+    tl.fromTo("#cie-nombre .c", { opacity: 0, filter: "blur(4px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, stagger: 0.07, ease: "power2.out" }, 0.9);
+    tl.fromTo("#cie-sub", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power2.out" }, 1.9);
+    tl.fromTo("#cie-pila", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 2.4);
+    window.__timelines["cierre"] = tl;
+  </script>
+</template>

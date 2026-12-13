@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es" data-resolution="landscape">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Casa Pit · demo de la web</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --crema: #f3ebdd;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--crema);
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+      }
+      #fondo {
+        position: absolute;
+        inset: 0;
+        background: var(--crema);
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Escenas en orden. Cada una vive en compositions/<id>.html y empieza cuando acaba la anterior
+      (data-start="<id anterior>"), así que insertar una escena solo pide:
+        1. añadir su host aquí en su sitio,
+        2. cambiar el data-start de la escena que va detrás para que apunte a la nueva,
+        3. sumar su duración al data-duration de #root.
+      Ver ../COMO-EDITAR.md (escenas de Telegram).
+    -->
+    <div data-hf-id="hf-22mo"
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="43.7"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div data-hf-id="hf-rkjt" id="fondo"></div>
+
+      <div data-hf-id="hf-09da"
+        id="cocina"
+        data-composition-id="cocina"
+        data-composition-src="compositions/cocina.html"
+        data-start="0"
+        data-duration="6.4"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div data-hf-id="hf-kzov"
+        id="web"
+        data-composition-id="web"
+        data-composition-src="compositions/web.html"
+        data-start="cocina"
+        data-duration="20.3"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div data-hf-id="hf-4wjw"
+        id="guardada"
+        data-composition-id="guardada"
+        data-composition-src="compositions/guardada.html"
+        data-start="web"
+        data-duration="11"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- ▼ Escenas de Telegram: aquí (ver ../COMO-EDITAR.md). Ejemplo, con tg-cliente.html copiada de plantillas/toma-telegram.html:
+      <div
+        id="tg-cliente"
+        data-composition-id="tg-cliente"
+        data-composition-src="compositions/tg-cliente.html"
+        data-start="guardada"
+        data-duration="10"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+      y entonces el cierre pasa a data-start="tg-cliente" y #root suma 10 s. -->
+
+      <div data-hf-id="hf-zl9m"
+        id="cierre"
+        data-composition-id="cierre"
+        data-composition-src="compositions/cierre.html"
+        data-start="guardada"
+        data-duration="6"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,81 @@
+<template>
+  <style>
+    @font-face { font-family: "Young Serif"; src: url("assets/fonts/young-serif.woff2") format("woff2"); font-weight: 400; }
+    @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("assets/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; }
+    #root { position: absolute; inset: 0; background: #f3ebdd; color: #4a3626; overflow: hidden; }
+    .titular { position: absolute; left: 192px; top: 330px; width: 680px; font-family: "Young Serif", serif; letter-spacing: -0.01em; }
+    .titular .l1 { font-size: 90px; white-space: nowrap; line-height: 1.04; display: block; }
+    .titular .l2 { font-size: 64px; line-height: 1.2; color: #7a5c43; display: block; margin-top: 18px; }
+    .titular .w { display: inline-block; }
+    .acento { color: #6f9150; }
+    #coc-t2 { top: 400px; }
+    #coc-t2 .l1 { font-size: 92px; }
+    #coc-tile { position: absolute; left: 900px; top: 300px; width: 840px; height: 473px; border-radius: 28px; overflow: hidden;
+      box-shadow: 0 18px 40px rgba(51, 37, 26, 0.18); background: #d9c6a5; }
+    #coc-tile video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+    #coc-plato { position: absolute; left: 900px; top: 800px; font-family: "Atkinson Hyperlegible Next", sans-serif; font-weight: 600;
+      font-size: 34px; color: #7a5c43; }
+    #coc-plato span { position: absolute; left: 0; top: 0; white-space: nowrap; }
+    /* "Casa Pit" en la misma posición y tamaño que el título de la web en el primer fotograma de la toma (x 606–1304, y 344–476) */
+    #coc-marca { position: absolute; left: 0; width: 1906px; top: 332px; text-align: center; font-family: "Young Serif", serif;
+      font-size: 170px; line-height: 1; color: #7a5c43; letter-spacing: -0.01em; }
+    #coc-marca .c { display: inline-block; white-space: pre; }
+  </style>
+  <div data-hf-id="hf-09qg" id="root" data-composition-id="cocina" data-width="1920" data-height="1080">
+    <h1 data-hf-id="hf-xnu0" id="coc-t1" class="titular clip" data-start="0" data-duration="3.1">
+      <span data-hf-id="hf-ibq8" class="l1"><span data-hf-id="hf-nwv6" class="w">Mesa</span> <span data-hf-id="hf-0rpa" class="w">para</span> <span data-hf-id="hf-a1se" class="w">dos,</span></span>
+      <span data-hf-id="hf-t77v" class="l2"><span data-hf-id="hf-jyz5" class="w">el</span> <span data-hf-id="hf-z8ts" class="w">viernes</span> <span data-hf-id="hf-b7a3" class="w">a</span> <span data-hf-id="hf-8vek" class="w">las</span> <span data-hf-id="hf-4383" class="w acento">21:00</span></span>
+    </h1>
+    <h2 data-hf-id="hf-oy45" id="coc-t2" class="titular clip" data-start="3" data-duration="1.9">
+      <span data-hf-id="hf-9vbs" class="l1"><span data-hf-id="hf-hszt" class="w">Lo</span> <span data-hf-id="hf-4sct" class="w">que</span> <span data-hf-id="hf-uhxf" class="w">sale</span> <span data-hf-id="hf-99nn" class="w">de</span> <span data-hf-id="hf-5tyf" class="w">la</span> <span data-hf-id="hf-odff" class="w">cocina</span></span>
+    </h2>
+
+    <div data-hf-id="hf-5sl6" id="coc-tile" data-layout-allow-overflow>
+      <video data-hf-id="hf-05bp" id="coc-arroz" class="clip" data-start="0" data-duration="1.75" data-media-start="0.6" src="assets/platos/arroz.mp4" muted playsinline></video>
+      <video data-hf-id="hf-rsh0" id="coc-croquetas" class="clip" data-start="1.5" data-duration="1.35" data-media-start="1.0" src="assets/platos/croquetas.mp4" muted playsinline></video>
+      <video data-hf-id="hf-8pft" id="coc-tomate" class="clip" data-start="2.6" data-duration="1.25" data-media-start="1.0" src="assets/platos/tomate.mp4" muted playsinline></video>
+      <video data-hf-id="hf-5hi1" id="coc-tarta" class="clip" data-start="3.6" data-duration="1.4" data-media-start="1.0" src="assets/platos/tarta.mp4" muted playsinline></video>
+    </div>
+    <div data-hf-id="hf-rw7n" id="coc-plato" data-layout-allow-overlap>
+      <span data-hf-id="hf-aqxt" id="coc-p1" class="clip" data-start="0" data-duration="1.75">Arroz de temporada</span>
+      <span data-hf-id="hf-8kxp" id="coc-p2" class="clip" data-start="1.5" data-duration="1.35">Croquetas de jamón</span>
+      <span data-hf-id="hf-alv1" id="coc-p3" class="clip" data-start="2.6" data-duration="1.25">Tomate con pistacho</span>
+      <span data-hf-id="hf-6wqz" id="coc-p4" class="clip" data-start="3.6" data-duration="1.4">Tarta de queso</span>
+    </div>
+
+    <div data-hf-id="hf-et22" id="coc-marca" class="clip" data-start="4.85" data-duration="1.55">
+      <span data-hf-id="hf-mttp" class="c">C</span><span data-hf-id="hf-0c8n" class="c">a</span><span data-hf-id="hf-t6q5" class="c">s</span><span data-hf-id="hf-ativ" class="c">a</span><span data-hf-id="hf-i298" class="c"> </span><span data-hf-id="hf-hnuc" class="c">P</span><span data-hf-id="hf-3iov" class="c">i</span><span data-hf-id="hf-vyvc" class="c">t</span>
+    </div>
+
+    <audio data-hf-id="hf-n00k" id="coc-sfx-whoosh" class="clip" data-start="4.15" data-duration="1.1" data-media-start="2.0" data-volume="0.5" src="assets/sfx/sfx_002.mp3"></audio>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const palabras = (sel, t) =>
+      tl.fromTo(sel, { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.067, ease: "power2.out" }, t);
+    const fuera = (sel, t) =>
+      tl.to(sel, { opacity: 0, filter: "blur(8px)", duration: 0.18, stagger: 0.03, ease: "power3.in" }, t);
+
+    // titular con el dato que viaja por todo el vídeo
+    // el titular ya está en el primer fotograma (miniatura)
+    fuera("#coc-t1 .w", 2.82);
+    palabras("#coc-t2 .w", 3.05);
+    fuera("#coc-t2 .w", 4.62);
+
+    // la tarjeta del plato entra y luego cambia de plato con fundido
+    tl.fromTo("#coc-tile", { scale: 0.97 }, { scale: 1, duration: 0.6, ease: "expo.out" }, 0);
+    [["#coc-croquetas", "#coc-p2", 1.5], ["#coc-tomate", "#coc-p3", 2.6], ["#coc-tarta", "#coc-p4", 3.6]].forEach(([v, p, t]) => {
+      tl.fromTo(v, { opacity: 0 }, { opacity: 1, duration: 0.22, ease: "power2.inOut" }, t);
+      tl.fromTo(p, { opacity: 0 }, { opacity: 1, duration: 0.22, ease: "power2.inOut" }, t);
+    });
+    [["#coc-p1", 1.5], ["#coc-p2", 2.6], ["#coc-p3", 3.6]].forEach(([p, t]) => tl.to(p, { opacity: 0, duration: 0.15 }, t));
+    
+    tl.to("#coc-tile", { scale: 0.9, opacity: 0, filter: "blur(10px)", duration: 0.3, ease: "power3.in" }, 4.62);
+    tl.to("#coc-plato", { opacity: 0, duration: 0.2, ease: "power3.in" }, 4.62);
+
+    // "Casa Pit" por letras: queda quieto y la web arranca con el mismo título (corte por coincidencia)
+    tl.fromTo("#coc-marca .c", { opacity: 0.3, filter: "blur(4px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, stagger: 0.06, ease: "power2.out" }, 4.88);
+
+    window.__timelines["cocina"] = tl;
+  </script>
+</template>

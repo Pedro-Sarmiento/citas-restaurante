@@ -1,0 +1,117 @@
+<template>
+  <style>
+    @font-face { font-family: "Young Serif"; src: url("assets/fonts/young-serif.woff2") format("woff2"); font-weight: 400; }
+    @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("assets/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; }
+    #root { position: absolute; inset: 0; background: #f3ebdd; color: #4a3626; overflow: hidden;
+      font-family: "Atkinson Hyperlegible Next", sans-serif; }
+    #gua-titulo { position: absolute; left: 192px; top: 112px; font-family: "Young Serif", serif; font-size: 92px; line-height: 1;
+      letter-spacing: -0.01em; font-weight: 400; }
+    #gua-titulo .w { display: inline-block; }
+    /* La ruta: Web → Postgres → Google Calendar */
+    #gua-ruta { position: absolute; left: 192px; top: 250px; height: 50px; width: 1100px; }
+    #gua-ruta .parada { position: absolute; top: 0; font-size: 36px; font-weight: 600; color: #8f7559; white-space: nowrap; }
+    #gua-ruta .tramo { position: absolute; top: 22px; height: 4px; background: #d9c6a5; border-radius: 2px; }
+    #gua-punto { position: absolute; left: 0; top: 60px; width: 18px; height: 18px; border-radius: 50%; background: #a8c686;
+      box-shadow: 0 0 0 4px #f3ebdd, 0 0 0 6px #6f9150; }
+    #gua-ticket { position: absolute; left: 700px; top: 360px; width: 520px; border-radius: 16px; overflow: hidden;
+      box-shadow: 0 18px 40px rgba(51, 37, 26, 0.18); }
+    #gua-ticket img { display: block; width: 520px; height: auto; }
+    .panel { position: absolute; border-radius: 20px; box-shadow: 0 18px 40px rgba(51, 37, 26, 0.22); overflow: hidden; }
+    #gua-term { left: 180px; top: 360px; width: 1560px; height: 430px; background: #33251a; color: #f3ebdd;
+      font-family: "JetBrains Mono", monospace; font-size: 28px; line-height: 1.5; padding: 32px 40px; }
+    #gua-term .cab { font-family: "Atkinson Hyperlegible Next", sans-serif; font-size: 30px; font-weight: 600; color: #d9c6a5; margin-bottom: 18px; }
+    #gua-term pre { font: inherit; margin: 0; white-space: pre; }
+    #gua-cmd { display: inline-block; overflow: hidden; vertical-align: top; white-space: pre; }
+    #gua-fila { position: relative; }
+    #gua-fila-fondo { position: absolute; left: -12px; right: -12px; top: 0; bottom: 0; background: rgba(168, 198, 134, 0.28);
+      border-radius: 8px; transform-origin: 0 50%; }
+    #gua-cal { left: 300px; top: 350px; width: 1320px; height: 580px; background: #fbf6ec; padding: 40px 52px; }
+    #gua-cal .cab { font-size: 30px; font-weight: 600; color: #7a5c43; }
+    #gua-cal .cab b { color: #4a3626; }
+    #gua-cal .evento { margin-top: 30px; padding-left: 30px; border-left: 10px solid #a8c686; }
+    #gua-cal .resumen { font-size: 60px; font-weight: 600; line-height: 1.15; color: #4a3626; }
+    #gua-cal .cuando { font-size: 34px; color: #7a5c43; margin-top: 10px; }
+    #gua-cal .desc { margin-top: 26px; font-family: "JetBrains Mono", monospace; font-size: 29px; line-height: 1.5; color: #4a3626; white-space: pre; }
+    #gua-cal .fuente { position: absolute; left: 52px; bottom: 30px; font-size: 28px; color: #8f7559; }
+  </style>
+  <div data-hf-id="hf-ortc" id="root" data-composition-id="guardada" data-width="1920" data-height="1080">
+    <h2 data-hf-id="hf-degx" id="gua-titulo"><span data-hf-id="hf-sgim" class="w">Dónde</span> <span data-hf-id="hf-pkta" class="w">queda</span> <span data-hf-id="hf-b5tf" class="w">guardada</span></h2>
+
+    <div data-hf-id="hf-rfq1" id="gua-ruta" data-layout-allow-overlap>
+      <span data-hf-id="hf-wzsq" id="gua-p1" class="parada" style="left: 0">Web</span>
+      <span data-hf-id="hf-5s90" class="tramo" style="left: 96px; width: 120px"></span>
+      <span data-hf-id="hf-9fn1" id="gua-p2" class="parada" style="left: 236px">Postgres</span>
+      <span data-hf-id="hf-p6m0" class="tramo" style="left: 410px; width: 120px"></span>
+      <span data-hf-id="hf-fo77" id="gua-p3" class="parada" style="left: 550px">Google Calendar</span>
+      <span data-hf-id="hf-o002" id="gua-punto"></span>
+    </div>
+
+    <div data-hf-id="hf-qss7" id="gua-ticket" class="clip" data-start="0" data-duration="3.35">
+      <img data-hf-id="hf-c4lo" src="assets/img/ticket.png" alt="Ticket de la reserva nº 322" />
+    </div>
+
+    <div data-hf-id="hf-srto" id="gua-term" class="panel clip" data-start="2.95" data-duration="4.95">
+      <div data-hf-id="hf-wjs5" class="cab">Postgres · tabla reservas</div>
+      <pre data-hf-id="hf-0ym6">citas=# <span data-hf-id="hf-p9w1" id="gua-cmd">select id, nombre, comensales, mesa_id as mesa,
+        to_char(lower(reservas.periodo), 'DD/MM HH24:MI') as inicio, email
+        from reservas join reserva_mesas on reserva_id = id;</span></pre>
+      <pre data-hf-id="hf-vrgb" id="gua-res"> id  | nombre | comensales | mesa |   inicio    |     email
+-----+--------+------------+------+-------------+----------------
+<span data-hf-id="hf-qiuy" id="gua-fila"><span data-hf-id="hf-b6vj" id="gua-fila-fondo"></span> 322 | Ana    |          2 |    7 | 18/12 21:00 | ana@ejemplo.es</span>
+(1 row)</pre>
+    </div>
+
+    <!-- Datos reales del evento leídos con get_event (docs/video/tomas/calendar-evento.json). Sin ID de calendario ni cuenta.
+         Si hay toma del navegador, ponla aquí: ver ../../COMO-EDITAR.md ("La toma de Google Calendar"). -->
+    <div data-hf-id="hf-nk7g" id="gua-cal" class="panel clip" data-start="7.6" data-duration="3.4">
+      <div data-hf-id="hf-1hyk" class="cab">Google Calendar · <b data-hf-id="hf-nd6x">Reservas Casa Pit</b></div>
+      <div data-hf-id="hf-c2vr" class="evento">
+        <div data-hf-id="hf-ryxk" class="resumen">Ana · 2 pers. · mesa 7</div>
+        <div data-hf-id="hf-fa6u" class="cuando">viernes 18 de diciembre · 21:00 – 22:30</div>
+        <div data-hf-id="hf-la9c" class="desc">Reserva #322
+Zona: interior
+Contacto: web (ana@ejemplo.es)
+Notas: Celebramos un cumpleaños</div>
+      </div>
+      <div data-hf-id="hf-5eg5" class="fuente">Evento creado por la web, leído de la API de Google Calendar</div>
+    </div>
+
+    <audio data-hf-id="hf-cl7u" id="gua-whoosh-1" class="clip" data-start="2.45" data-duration="1.0" data-media-start="2.0" data-volume="0.45" src="assets/sfx/sfx_002.mp3"></audio>
+    <audio data-hf-id="hf-9rx7" id="gua-tecleo" class="clip" data-start="3.2" data-duration="0.9" data-media-start="0.3" data-volume="0.35" src="assets/sfx/sfx_003.mp3"></audio>
+    <audio data-hf-id="hf-2nrq" id="gua-whoosh-2" class="clip" data-start="7.15" data-duration="1.0" data-media-start="1.9" data-volume="0.4" src="assets/sfx/sfx_002.mp3"></audio>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#gua-titulo .w", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.067, ease: "power2.out" }, 0.05);
+    tl.fromTo("#gua-ruta .parada, #gua-ruta .tramo", { opacity: 0 }, { opacity: 1, duration: 0.25, stagger: 0.05, ease: "power2.out" }, 0.25);
+
+    // el punto de la ruta y la parada activa
+    const parada = (id, x, t) => {
+      tl.to("#gua-punto", { x, duration: 0.5, ease: "power2.inOut" }, t);
+      tl.to("#gua-ruta .parada", { color: "#8f7559", duration: 0.2 }, t);
+      tl.to(id, { color: "#4a3626", duration: 0.25 }, t + 0.2);
+    };
+    tl.set("#gua-punto", { x: 12, opacity: 0 }, 0);
+    tl.to("#gua-punto", { opacity: 1, duration: 0.2 }, 0.4);
+    parada("#gua-p1", 12, 0.4);
+    parada("#gua-p2", 300, 2.9);
+    parada("#gua-p3", 680, 7.5);
+
+    // 1 · el ticket de la web
+    tl.fromTo("#gua-ticket", { y: 40, scale: 0.94, opacity: 0, filter: "blur(8px)" },
+      { y: 0, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.55, ease: "expo.out" }, 0);
+    // 2 · se aparta a la izquierda y entra la terminal
+    tl.to("#gua-ticket", { scale: 0.6, y: 60, opacity: 0, filter: "blur(10px)", duration: 0.4, ease: "power3.in" }, 2.8);
+    tl.fromTo("#gua-term", { scale: 0.6, opacity: 0, filter: "blur(10px)" }, { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.55, ease: "expo.out" }, 2.95);
+    tl.fromTo("#gua-cmd", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 0.9, ease: "steps(40)" }, 3.2);
+    tl.fromTo("#gua-res", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 4.2);
+    tl.fromTo("#gua-fila-fondo", { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "expo.out" }, 4.55);
+    // 3 · barrido a Calendar
+    tl.to("#gua-term", { x: -420, opacity: 0, filter: "blur(14px)", duration: 0.3, ease: "power3.in" }, 7.35);
+    tl.fromTo("#gua-cal", { x: 260, opacity: 0, filter: "blur(14px)" }, { x: 0, opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "expo.out" }, 7.6);
+    tl.to("#gua-cal, #gua-titulo, #gua-ruta", { opacity: 0, filter: "blur(8px)", duration: 0.25, ease: "power3.in" }, 10.7);
+    tl.fromTo("#gua-cal .evento", { borderLeftColor: "#d9c6a5" }, { borderLeftColor: "#a8c686", duration: 0.4 }, 8.1);
+
+    window.__timelines["guardada"] = tl;
+  </script>
+</template>

@@ -1,0 +1,96 @@
+<template>
+  <style>
+    @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("assets/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; }
+    #root { position: absolute; inset: 0; background: #f3ebdd; overflow: hidden; }
+    /* Cámara: todo lo que hay dentro (toma y cursor) se mueve junto. Coordenadas = píxeles CSS de la página grabada a 1920x1080. */
+    #web-cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+    #web-toma { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; object-fit: cover; }
+    #web-cursor { position: absolute; left: 0; top: 0; width: 40px; height: 52px; transform-origin: 4px 3px;
+      filter: drop-shadow(0 4px 6px rgba(51, 37, 26, 0.35)); }
+    .rotulo { position: absolute; left: 144px; bottom: 120px; padding: 20px 34px 22px; border-radius: 18px; background: #fbf6ec;
+      box-shadow: 0 18px 40px rgba(51, 37, 26, 0.18); font-family: "Atkinson Hyperlegible Next", sans-serif; font-weight: 600;
+      font-size: 48px; line-height: 1.1; color: #4a3626; white-space: nowrap; }
+    .rotulo .w { display: inline-block; }
+    .acento { color: #6f9150; }
+  </style>
+  <div data-hf-id="hf-3tg3" id="root" data-composition-id="web" data-width="1920" data-height="1080">
+    <div data-hf-id="hf-4wls" id="web-cam" data-layout-allow-overflow>
+      <!-- Toma real (docs/video/tomas/web-raw.mp4, 33.5 s). Empieza en el título "Casa Pit" (2.95 s) y va a 1.15x. -->
+      <video data-hf-id="hf-e8ah" id="web-toma" class="clip" data-start="0" data-duration="20.3" data-media-start="2.95" data-playback-rate="1.15"
+        src="assets/tomas/web.mp4" muted playsinline></video>
+      <svg data-hf-id="hf-t3he" id="web-cursor" viewBox="0 0 40 52" aria-hidden="true">
+        <path data-hf-id="hf-sljt" d="M4 3 L4 42 L14 33 L21 49 L28 46 L21 30 L35 30 Z" fill="#33251a" stroke="#fbf6ec" stroke-width="3" stroke-linejoin="round" />
+      </svg>
+    </div>
+
+    <div data-hf-id="hf-0y8b" id="web-r1" class="rotulo clip" data-start="2.5" data-duration="1.75"><span data-hf-id="hf-x2j2" class="w">Los</span> <span data-hf-id="hf-0301" class="w">lunes,</span> <span data-hf-id="hf-nd3a" class="w">cerrado</span></div>
+    <div data-hf-id="hf-o377" id="web-r2" class="rotulo clip" data-start="4.45" data-duration="1.9"><span data-hf-id="hf-nwz5" class="w">El</span> <span data-hf-id="hf-072s" class="w">viernes,</span> <span data-hf-id="hf-b7a3" class="w">a</span> <span data-hf-id="hf-8vek" class="w">las</span> <span data-hf-id="hf-4383" class="w acento">21:00</span></div>
+    <div data-hf-id="hf-v4ob" id="web-r3" class="rotulo clip" data-start="6.6" data-duration="2.0"><span data-hf-id="hf-xzks" class="w">Las</span> <span data-hf-id="hf-0aar" class="w">mesas</span> <span data-hf-id="hf-ez0l" class="w acento">libres</span> <span data-hf-id="hf-n8yk" class="w">se</span> <span data-hf-id="hf-lp03" class="w">encienden</span></div>
+    <div data-hf-id="hf-2dz3" id="web-r4" class="rotulo clip" data-start="9.5" data-duration="4.3"><span data-hf-id="hf-6a3p" class="w">Nombre</span> <span data-hf-id="hf-kqmr" class="w">y</span> <span data-hf-id="hf-vilm" class="w">email.</span> <span data-hf-id="hf-f4xs" class="w acento">Sin</span> <span data-hf-id="hf-1zu3" class="w acento">cuentas</span></div>
+    <div data-hf-id="hf-8ym5" id="web-r5" class="rotulo clip" data-start="15.0" data-duration="2.4"><span data-hf-id="hf-zp0s" class="w">Ticket</span> <span data-hf-id="hf-msrj" class="w acento">al</span> <span data-hf-id="hf-5rbf" class="w acento">momento</span></div>
+    <div data-hf-id="hf-l1hi" id="web-r6" class="rotulo clip" data-start="17.75" data-duration="2.55"><span data-hf-id="hf-9ryf" class="w">La</span> <span data-hf-id="hf-ri9u" class="w">mesa</span> <span data-hf-id="hf-4ly5" class="w">7</span> <span data-hf-id="hf-nara" class="w">ya</span> <span data-hf-id="hf-wvsn" class="w">no</span> <span data-hf-id="hf-uhxf" class="w">sale</span> <span data-hf-id="hf-85ke" class="w">libre</span></div>
+
+    <!-- Sonido: clics del cursor y tecleo, en tiempo de esta escena -->
+    <audio data-hf-id="hf-fenw" id="web-clic-1" class="clip" data-start="2.35" data-duration="0.4" data-volume="0.9" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-yt4c" id="web-clic-2" class="clip" data-start="4.27" data-duration="0.4" data-volume="0.9" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-1vtf" id="web-clic-3" class="clip" data-start="6.36" data-duration="0.4" data-volume="0.9" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-g0j9" id="web-clic-4" class="clip" data-start="8.62" data-duration="0.4" data-volume="0.9" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-ju2r" id="web-clic-5" class="clip" data-start="9.68" data-duration="0.4" data-volume="0.7" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-ig1h" id="web-tecleo-1" class="clip" data-start="9.75" data-duration="0.3" data-volume="0.45" src="assets/sfx/sfx_003.mp3"></audio>
+    <audio data-hf-id="hf-0wy9" id="web-clic-6" class="clip" data-start="10.18" data-duration="0.4" data-volume="0.7" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-k1hk" id="web-tecleo-2" class="clip" data-start="10.25" data-duration="1.1" data-volume="0.45" src="assets/sfx/sfx_003.mp3"></audio>
+    <audio data-hf-id="hf-8s45" id="web-clic-7" class="clip" data-start="11.56" data-duration="0.4" data-volume="0.7" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-i2ky" id="web-tecleo-3" class="clip" data-start="11.63" data-duration="1.5" data-volume="0.45" src="assets/sfx/sfx_003.mp3"></audio>
+    <audio data-hf-id="hf-u7dw" id="web-clic-8" class="clip" data-start="14.08" data-duration="0.4" data-volume="0.9" src="assets/sfx/sfx_001.mp3"></audio>
+    <audio data-hf-id="hf-g7f7" id="web-clic-9" class="clip" data-start="17.56" data-duration="0.4" data-volume="0.9" src="assets/sfx/sfx_001.mp3"></audio>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Cámara: centra el punto (px, py) de la página a escala s.
+    const cam = (t, px, py, s, d = 0.5) =>
+      tl.to("#web-cam", { x: 960 - s * px, y: 540 - s * py, scale: s, duration: d, ease: "power2.inOut" }, t);
+    tl.set("#web-cam", { x: 0, y: 0, scale: 1 }, 0);
+    cam(1.9, 760, 430, 1.45);   // mandos y aviso ("Ese día cerramos")
+    cam(5.2, 900, 420, 1.3);    // horas y plano
+    cam(8.75, 953, 530, 1.6);   // la comanda
+    cam(14.85, 953, 470, 1.6);  // el ticket
+    cam(17.7, 1010, 420, 1.3, 0.6); // vuelta al plano: la mesa 7 ya ocupada
+    // salida: la cámara entra por la mesa 7 y la página se funde a crema (la escena siguiente nace de ahí)
+    tl.to("#web-cam", { x: 960 - 6 * 1220, y: 540 - 6 * 390, scale: 6, duration: 0.45, ease: "power3.in" }, 19.85);
+    tl.to("#web-cam", { opacity: 0, duration: 0.18, ease: "power2.in" }, 20.1);
+
+    // Cursor: llega antes del clic y se hunde en el fotograma del clic (tiempos medidos en la toma).
+    tl.set("#web-cursor", { x: 1900, y: 1150, scale: 1 }, 0);
+    const va = (t, x, y, d = 0.55) => tl.to("#web-cursor", { x: x - 4, y: y - 3, duration: d, ease: "power2.inOut" }, t);
+    const clic = (t) => {
+      tl.to("#web-cursor", { scale: 0.84, duration: 0.07, ease: "power2.out" }, t);
+      tl.to("#web-cursor", { scale: 1, duration: 0.16, ease: "power2.out" }, t + 0.07);
+    };
+    va(1.5, 640, 208, 0.65); clic(2.37);   // día: lunes 21
+    clic(4.29);                            // día: viernes 18
+    va(5.75, 632, 500); clic(6.38);        // 21:00
+    va(7.85, 1220, 390); clic(8.64);       // mesa 7
+    va(9.2, 900, 517, 0.4); clic(9.70);    // nombre
+    va(9.85, 900, 604, 0.3); clic(10.20);  // email
+    va(11.15, 900, 703, 0.35); clic(11.58);// notas
+    va(13.45, 953, 808, 0.5); clic(14.10); // reservar
+    va(16.9, 953, 738, 0.5); clic(17.58);  // hecho
+    va(18.1, 1290, 455, 0.7);              // junto a la mesa 7
+
+    // Rótulos: entran por palabra, quietos mientras se leen, salen con desenfoque.
+    const rotulo = (id, t0, t1) => {
+      tl.fromTo(`${id}`, { opacity: 0, y: 0 }, { opacity: 1, duration: 0.2, ease: "power2.out" }, t0);
+      tl.fromTo(`${id} .w`, { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.067, ease: "power2.out" }, t0 + 0.05);
+      tl.to(`${id}`, { opacity: 0, filter: "blur(8px)", duration: 0.18, ease: "power3.in" }, t1 - 0.2);
+    };
+    rotulo("#web-r1", 2.5, 4.25);
+    rotulo("#web-r2", 4.45, 6.35);
+    rotulo("#web-r3", 6.6, 8.6);
+    rotulo("#web-r4", 9.5, 13.8);
+    rotulo("#web-r5", 15.0, 17.4);
+    rotulo("#web-r6", 17.75, 20.0);
+
+    window.__timelines["web"] = tl;
+  </script>
+</template>

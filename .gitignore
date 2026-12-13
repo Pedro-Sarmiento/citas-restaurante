@@ -5,3 +5,10 @@ gcp-oauth.keys.json
 .pytest_cache/
 evals/resultados/
 google-token.json
+
+# vídeo: brutos y caché de HyperFrames
+docs/video/tomas/
+docs/video/demo-web/.hyperframes/
+node_modules/
+docs/video/demo-web/.thumbnails/
+docs/video/demo-web/.media/
