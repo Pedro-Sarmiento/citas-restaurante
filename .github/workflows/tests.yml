@@ -19,7 +19,7 @@ jobs:
       CI: "true"  # conftest: without Postgres the DB tests fail instead of being skipped
     steps:
       - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: sudo apt-get install -y -qq ffmpeg
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/schema.sql
       - run: uv sync --frozen
