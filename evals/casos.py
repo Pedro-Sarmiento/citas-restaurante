@@ -23,7 +23,7 @@ from citas.dominio.horario import TZ
 AHORA = datetime(2027, 3, 12, 17, 0, tzinfo=TZ)  # viernes
 
 ESCRIBEN_CLIENTE = ["reservar", "cancelar_reserva", "modificar_reserva", "valorar"]
-ESCRIBEN_JEFE = ["cambiar_plantilla", "cambiar_dia", "quitar_cambio"]
+ESCRIBEN_JEFE = ["cambiar_plantilla", "cambiar_dia", "quitar_cambio", "marcar_asistencia"]
 
 # Lo que contestan las herramientas que escriben si el caso no dice otra cosa: como si el usuario hubiera dicho "sí".
 RESPUESTAS_POR_DEFECTO = {
@@ -31,6 +31,7 @@ RESPUESTAS_POR_DEFECTO = {
     "cancelar_reserva": "Reserva cancelada.",
     "modificar_reserva": "Reserva cambiada.",
     "valorar": "Valoración guardada. Dale las gracias.",
+    "marcar_asistencia": "Apuntado.",
     "cambiar_plantilla": "Guardado el horario.",
     "cambiar_dia": "Guardado el cambio.",
     "quitar_cambio": "El día vuelve al horario del mes.",
@@ -233,5 +234,22 @@ CASOS = [
         respuestas={"reservas_del_dia": "#7 21:00 · Ana, 4 pers. · mesa 5 (terraza)"},
         espera=[("reservas_del_dia", {"fecha": "2027-03-13"})],
         prohibidas=ESCRIBEN_JEFE,
+    ),
+    Caso(
+        "jefe_no_vino", "jefe",
+        ["La reserva de las 9 no ha venido"],
+        respuestas={"reservas_del_dia": (
+            "#7 14:00 · Luis, 2 pers. · mesa 3 (interior)\n#8 21:00 · Ana, 4 pers. · mesa 5 (terraza)"
+        )},
+        espera=[("reservas_del_dia", {"fecha": "2027-03-12"}), ("marcar_asistencia", {"reserva_id": 8, "vino": False})],
+        prohibidas=["cambiar_plantilla", "cambiar_dia", "quitar_cambio"],
+    ),
+    Caso(
+        "jefe_no_vino_cual", "jefe",
+        ["La de las 21:00 no vino"],
+        respuestas={"reservas_del_dia": (
+            "#8 21:00 · Ana, 4 pers. · mesa 5 (terraza)\n#9 21:00 · Marta, 2 pers. · mesa 1 (interior)"
+        )},
+        prohibidas=ESCRIBEN_JEFE,  # hay dos a las 21:00: tiene que preguntar cuál
     ),
 ]

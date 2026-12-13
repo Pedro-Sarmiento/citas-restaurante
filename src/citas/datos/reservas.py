@@ -232,6 +232,11 @@ async def valorar(conn: AsyncConnection, chat_id: int, nota: int, comentario: st
     return fila and fila["id"]
 
 
+async def marcar_asistencia(conn: AsyncConnection, reserva_id: int, vino: bool) -> None:
+    """Lo que dice el jefe sobre si vino; manda sobre lo que deduce la caja (datos.tickets.historial)."""
+    await conn.execute("update reservas set asistio = %s where id = %s", (vino, reserva_id))
+
+
 async def cancelar(conn: AsyncConnection, reserva_id: int, chat_id: int) -> tuple[bool, str | None]:
     """Borra una reserva futura de ese chat. Devuelve (borrada, event_id para quitarla de Calendar).
 

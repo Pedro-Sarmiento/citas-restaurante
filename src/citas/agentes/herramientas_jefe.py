@@ -1,4 +1,4 @@
-"""Las herramientas del agente del jefe: ver y cambiar el horario, y ver las reservas.
+"""Las herramientas del agente del jefe: ver y cambiar el horario, ver las reservas y decir si una vino.
 
 Igual que las de clientes: devuelven texto para el LLM y todo lo que escribe pide confirmación con interrupt().
 Si un cambio deja reservas fuera de horario, se recolocan en el hueco más cercano (o se cancelan si no hay sitio
@@ -360,4 +360,27 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool, avisar: Avisar) -> list[B
             for r in lista
         )
 
-    return [ver_horario, cambiar_plantilla, cambiar_dia, quitar_cambio, reservas_del_dia]
+    @tool
+    async def marcar_asistencia(reserva_id: int, vino: bool) -> str:
+        """Apunta si una reserva vino o no, cuando el jefe lo dice ("la de las 21:00 no vino", "Ana sí vino").
+
+        Busca antes el número con reservas_del_dia. Lo que dice el jefe manda sobre la caja: cuenta para bloquear a
+        quien no se presenta y para el descuento por fidelidad. vino=false: no se presentó; vino=true: sí vino.
+        """
+        async with pool.connection() as conn:
+            r = await reservas.una(conn, reserva_id)
+        if r is None:
+            return f"No existe la reserva #{reserva_id}. Búscala con reservas_del_dia."
+        if r.inicio > datetime.now(TZ):
+            return f"La reserva #{reserva_id} es {cuando(r.inicio)} y aún no ha empezado: no se puede marcar todavía."
+
+        que = "vino" if vino else "no se presentó"
+        no = _confirmar(f"Apunto que la reserva #{r.id} ({r.nombre}, {r.comensales} pers., {cuando(r.inicio)}) {que}.")
+        if no is not None:
+            return f"El jefe no ha confirmado. Ha respondido: «{no}». No se ha apuntado nada."
+
+        async with pool.connection() as conn:
+            await reservas.marcar_asistencia(conn, r.id, vino)
+        return f"Apuntado: la reserva #{r.id} de {r.nombre} {que}."
+
+    return [ver_horario, cambiar_plantilla, cambiar_dia, quitar_cambio, reservas_del_dia, marcar_asistencia]

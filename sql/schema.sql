@@ -34,6 +34,7 @@ create table reservas (
   feedback_pedido boolean not null default false,  -- ya se le preguntó "¿qué tal la cena?" (una sola vez)
   nota        int check (nota between 1 and 5),
   comentario  text,
+  asistio     boolean,            -- lo dice el jefe y manda sobre la caja; null = se deduce de los tickets
   creada      timestamptz not null default now(),
   constraint de_alguien check (chat_id is not null or email is not null)
 );

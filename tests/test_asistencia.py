@@ -8,7 +8,7 @@ def test_bloqueado_a_partir_de_n_no_shows():
     assert bloqueado(Historial(0, 0, MAX_NO_SHOWS))
 
 
-def test_descuento_cada_10_con_ticket():
+def test_descuento_cada_10_visitas():
     assert descuento(Historial(9, 0, 0)) == 0
     assert descuento(Historial(10, 0, 0)) == DESCUENTO  # la 11.ª lleva descuento
     assert descuento(Historial(10, 1, 0)) == 0  # ya lo ha usado (o lo tiene en una reserva futura)

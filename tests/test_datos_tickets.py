@@ -40,7 +40,7 @@ def test_ticket_se_asocia_a_la_reserva_de_esa_mesa(en_bd):
         rid = await reserva(conn, DIA)  # mesa 5, 21:00–22:30
         assert await tickets.guardar(conn, "A", 5, h(DIA, "22:40"), Decimal("48.5")) == (rid, True)
         assert await tickets.guardar(conn, "A", 5, h(DIA, "22:40"), Decimal("48.5")) == (rid, False)  # reenviado
-        assert await tickets.guardar(conn, "B", 5, h(DIA, "23:45"), Decimal("9")) == (None, True)  # pasado el margen
+        assert await tickets.guardar(conn, "B", 5, h(DIA, "23:45"), Decimal("9")) == (None, True)  # ya tiene ticket
         assert await tickets.guardar(conn, "C", 5, h(DIA, "20:59"), Decimal("9")) == (None, True)  # aún no había llegado
         assert await tickets.guardar(conn, "D", 6, h(DIA, "22:00"), Decimal("9")) == (None, True)  # otra mesa
         cur = await conn.execute("select count(*) as n from tickets where id in ('A', 'B', 'C', 'D')")
@@ -58,6 +58,47 @@ def test_ticket_entre_dos_reservas_va_a_la_que_acaba(en_bd):
         primera = await reserva(conn, DIA, "20:30", chat_id=YO)  # acaba a las 22:00
         await reserva(conn, DIA, "22:00", chat_id=OTRO)  # se acaba de sentar
         assert await tickets.guardar(conn, "A", 5, h(DIA, "22:10"), Decimal("60")) == (primera, True)
+
+    en_bd(prueba)
+
+
+def test_el_segundo_de_la_mesa_se_lleva_el_suyo(en_bd):
+    async def prueba(conn):
+        primera = await reserva(conn, DIA, "20:30", chat_id=YO)
+        segunda = await reserva(conn, DIA, "22:00", chat_id=OTRO)  # 22:00–23:30
+        assert await tickets.guardar(conn, "A", 5, h(DIA, "22:10"), Decimal("60")) == (primera, True)
+        assert await tickets.guardar(conn, "B", 5, h(DIA, "23:40"), Decimal("50")) == (segunda, True)
+
+    en_bd(prueba)
+
+
+def test_sobremesa_larga_sigue_siendo_suya(en_bd):
+    async def prueba(conn):
+        rid = await reserva(conn, DIA, "21:00")  # acaba a las 22:30
+        siguiente = DIA + timedelta(days=1)
+        assert await tickets.guardar(conn, "A", 5, h(siguiente, "00:30"), Decimal("70")) == (rid, True)  # mismo día de servicio
+        await reserva(conn, DIA, "21:00", mesa=6)
+        assert await tickets.guardar(conn, "B", 6, h(siguiente, "21:00"), Decimal("9")) == (None, True)  # otro día: no
+
+    en_bd(prueba)
+
+
+def test_cuenta_separada_no_cae_en_un_no_show_anterior(en_bd):
+    async def prueba(conn):
+        await reserva(conn, DIA, "18:00", chat_id=OTRO)  # no vino
+        rid = await reserva(conn, DIA, "20:30")
+        assert await tickets.guardar(conn, "A", 5, h(DIA, "22:10"), Decimal("30")) == (rid, True)
+        # El segundo ticket de la misma cena: la de las 18:00 terminó antes de que se cobrara "A", así que no es suya.
+        assert await tickets.guardar(conn, "B", 5, h(DIA, "22:12"), Decimal("30")) == (None, True)
+
+    en_bd(prueba)
+
+
+def test_si_el_jefe_dijo_que_no_vino_no_se_lleva_ticket(en_bd):
+    async def prueba(conn):
+        rid = await reserva(conn, DIA)
+        await reservas.marcar_asistencia(conn, rid, False)
+        assert await tickets.guardar(conn, "A", 5, h(DIA, "22:40"), Decimal("12")) == (None, True)
 
     en_bd(prueba)
 
@@ -82,7 +123,7 @@ def test_historial_y_no_shows(en_bd):
         await reserva(conn, date(2030, 2, 5), descuento=20)  # futura, ya con su descuento
         await reserva(conn, DIA, "13:00", mesa=7, chat_id=OTRO)  # de otro cliente
 
-        assert await tickets.historial(conn, chat_id=YO) == Historial(con_ticket=1, descontadas=1, no_shows=1)
+        assert await tickets.historial(conn, chat_id=YO) == Historial(vino=1, descontadas=1, no_shows=1)
         assert await tickets.historial(conn, chat_id=OTRO) == Historial(0, 0, 1)
 
         await reserva(conn, DIA, "13:00", mesa=8, chat_id=None, email="Eva@Ejemplo.es")
@@ -113,5 +154,31 @@ def test_feedback_se_pide_una_vez_y_se_guarda_una_vez(en_bd):
         assert await reservas.valorar(conn, YO, 1, "cambio de opinión") is None  # no se pisa
         cur = await conn.execute("select nota, comentario from reservas where id = %s", (mia,))
         assert await cur.fetchone() == {"nota": 4, "comentario": "rico"}
+
+    en_bd(prueba)
+
+
+def test_lo_que_dice_el_jefe_manda(en_bd):
+    async def prueba(conn):
+        sin_caja = await reserva(conn, DIA)  # ningún ticket en la historia: por sí sola no contaría
+        await reservas.marcar_asistencia(conn, sin_caja, False)
+        assert await tickets.historial(conn, chat_id=YO) == Historial(vino=0, descontadas=0, no_shows=1)
+
+        await sin_reservar(conn, DIA, "23:00")  # ya hay caja
+        perdonada = await reserva(conn, DIA, "13:00", mesa=6)  # sin ticket: sería no-show...
+        await reservas.marcar_asistencia(conn, perdonada, True)  # ...pero el jefe dice que vino
+        assert await tickets.historial(conn, chat_id=YO) == Historial(vino=1, descontadas=0, no_shows=1)
+
+    en_bd(prueba)
+
+
+def test_hoy_no_es_no_show_hasta_que_acaba_el_dia(en_bd):
+    async def prueba(conn):
+        ahora = datetime.now(TZ)
+        await tickets.guardar(conn, "test-hoy", 3, ahora - timedelta(minutes=5), Decimal("10"))  # la caja funciona hoy
+        await reservas.crear(
+            conn, YO, "Ana", 2, Opcion((5,), 4, "interior"), ahora - timedelta(seconds=61), timedelta(seconds=30)
+        )  # ya terminó, sin ticket: puede ser una sobremesa que aún no ha pagado
+        assert (await tickets.historial(conn, chat_id=YO)).no_shows == 0
 
     en_bd(prueba)

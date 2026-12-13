@@ -81,14 +81,14 @@ uv run citas-web              # la web, en otra terminal → http://localhost:80
 
 ## 7. Caja simulada: feedback, no-shows y descuento
 
-Antes: `TPV_KEY` en el `.env` (`openssl rand -hex 16`), la migración `002_tickets.sql` aplicada si la BD es
-anterior, y **reinicia bot y web** para que lean la clave. `citas.tpv` es la caja: manda el ticket a la web.
+Antes: `TPV_KEY` en el `.env` (`openssl rand -hex 16`), las migraciones `002_tickets.sql` y `003_asistencia.sql`
+aplicadas si la BD es anterior, y **reinicia bot y web** para que lean la clave. `citas.tpv` es la caja: manda el ticket a la web.
 Sustituye `TU_CHAT_ID` como en la limpieza.
 
 | # | Acción | Qué debe pasar |
 |---|---|---|
 | 7.1 | Reserva por el bot **para hoy**, a la próxima hora libre. Apunta la mesa: `¿Qué reservas hay hoy?` como jefe, o el evento de Calendar | Reserva #N en la mesa M. |
-| 7.2 | `uv run python -m citas.tpv --mesa M --total 48.50 --hora HH:MM` con una hora entre el inicio de la reserva y 1 h después de su fin | Imprime `→ reserva #N`. |
+| 7.2 | `uv run python -m citas.tpv --mesa M --total 48.50 --hora HH:MM` con una hora posterior al inicio de la reserva (vale una sobremesa larga, mientras no se haya cobrado otro ticket en esa mesa) | Imprime `→ reserva #N`. |
 | 7.3 | Repite el mismo comando con `--id` igual al que imprimió | Misma reserva: el ticket no se duplica. |
 | 7.4 | `uv run python -m citas.tpv --mesa 3 --total 12` (mesa sin reserva) | `→ sin reserva (cliente sin reservar)`. |
 | 7.5 | Espera (el job pasa cada 15 min; o reinicia el bot, que pasa al arrancar) | [ ] Llega "¿Qué tal la cena, …? Puntúa del 1 al 5…". Solo una vez. |
@@ -102,6 +102,10 @@ Sustituye `TU_CHAT_ID` como en la limpieza.
 | 7.13 | — | [ ] En Calendar, la descripción del evento dice "DESCUENTO FIDELIDAD: 20 %". |
 | 7.14 | Como jefe: `¿Qué reservas hay el DÍA?` | [ ] La reserva sale con "20 % dto.". |
 | 7.15 | Otra reserva más | Sin descuento: el siguiente toca a las 20 con ticket. |
+| 7.16 | Con una de las reservas pasadas de 7.11, como jefe: `¿Qué reservas hubo el DÍA_PASADO?` y luego `La de Prueba de las 21:00 no vino` | [ ] Pregunta "Apunto que la reserva #N (…) no se presentó. ¿Lo guardo?". Responde `sí`. |
+| 7.17 | `select asistio from reservas where id = N;` | [ ] `f`. Lo del jefe manda sobre el ticket que tuviera. |
+| 7.18 | Como jefe: `Esa sí vino, me equivoqué` | [ ] Vuelve a preguntar y queda `t`. |
+| 7.19 | Como jefe, con dos reservas a la misma hora: `La de las 21:00 no vino` | [ ] Pregunta cuál de las dos. |
 
 ```bash
 # 7.8: tres no-shows (ayer, anteayer y el día anterior), con un ticket "sin reservar" cada día
