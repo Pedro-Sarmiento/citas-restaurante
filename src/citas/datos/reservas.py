@@ -61,10 +61,12 @@ async def crear(
     duracion: timedelta,
     notas: str = "",
     email: str | None = None,
+    descuento: int = 0,
 ) -> int:
     """Guarda la reserva y sus mesas. Devuelve el id. Lanza MesaOcupada si alguna ya no está libre.
 
     chat_id si llega por Telegram, email si llega por la web (la BD exige uno de los dos).
+    descuento: el % que ya ha decidido dominio.asistencia.descuento.
     Si empieza dentro de RECORDAR_ANTES nace ya recordada: el cliente la acaba de confirmar.
     """
     periodo = Range(inicio, inicio + duracion, "[)")
@@ -73,9 +75,9 @@ async def crear(
         # Si quien llama ya tiene una transacción abierta, esto es un savepoint dentro de ella.
         async with conn.transaction():
             cur = await conn.execute(
-                "insert into reservas (chat_id, email, nombre, comensales, periodo, notas, recordada)"
-                " values (%s, %s, %s, %s, %s, %s, %s <= now() + %s) returning id",
-                (chat_id, email, nombre, comensales, periodo, notas, inicio, RECORDAR_ANTES),
+                "insert into reservas (chat_id, email, nombre, comensales, periodo, notas, descuento, recordada)"
+                " values (%s, %s, %s, %s, %s, %s, %s, %s <= now() + %s) returning id",
+                (chat_id, email, nombre, comensales, periodo, notas, descuento, inicio, RECORDAR_ANTES),
             )
             reserva_id = (await cur.fetchone())["id"]
             for mesa_id in opcion.mesas:
@@ -136,7 +138,7 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     """Reservas con sus mesas y zona, filtradas por un trozo de where (siempre con parámetros %s)."""
     cur = await conn.execute(
         f"""
-        select r.id, r.chat_id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas, r.email, r.event_id,
+        select r.id, r.chat_id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas, r.email, r.event_id, r.descuento,
                array_agg(rm.mesa_id order by rm.mesa_id) as mesas, min(m.zona) as zona
         from reservas r
         join reserva_mesas rm on rm.reserva_id = r.id
@@ -150,7 +152,7 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     return [
         Reserva(
             f["id"], f["chat_id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), f["fin"].astimezone(TZ),
-            tuple(f["mesas"]), f["zona"], f["notas"], f["email"], f["event_id"],
+            tuple(f["mesas"]), f["zona"], f["notas"], f["email"], f["event_id"], f["descuento"],
         )
         for f in await cur.fetchall()
     ]
@@ -188,6 +190,46 @@ async def marcar_recordada(conn: AsyncConnection, reserva: Reserva) -> None:
     await conn.execute(
         "update reservas set recordada = true where id = %s and lower(periodo) = %s", (reserva.id, reserva.inicio)
     )
+
+
+async def por_valorar(conn: AsyncConnection) -> list[Reserva]:
+    """Reservas de Telegram que ya tienen ticket y a las que aún no se ha pedido feedback.
+
+    Solo tickets de las últimas 24 h: si el bot ha estado apagado una semana, preguntar "¿qué tal la cena?" por una
+    cena de hace días sería raro. Esas se quedan sin pedir.
+    """
+    return await _listar(
+        conn,
+        "not r.feedback_pedido and r.chat_id is not null"
+        " and exists (select 1 from tickets t where t.reserva_id = r.id and t.cerrado > now() - interval '1 day')",
+        (),
+    )
+
+
+async def marcar_feedback_pedido(conn: AsyncConnection, reserva_id: int) -> None:
+    await conn.execute("update reservas set feedback_pedido = true where id = %s", (reserva_id,))
+
+
+async def valorar(conn: AsyncConnection, chat_id: int, nota: int, comentario: str) -> int | None:
+    """Guarda la nota en la última reserva de ese chat a la que se pidió feedback y aún no tiene nota.
+
+    Devuelve su id, o None si no hay ninguna pendiente. Filtrar por chat_id es la seguridad, como en cancelar;
+    y no se pisa una nota ya puesta: se pide una vez y se guarda una vez.
+    """
+    cur = await conn.execute(
+        """
+        update reservas set nota = %s, comentario = %s
+        where id = (
+            select id from reservas
+            where chat_id = %s and feedback_pedido and nota is null
+            order by lower(periodo) desc limit 1
+        )
+        returning id
+        """,
+        (nota, comentario, chat_id),
+    )
+    fila = await cur.fetchone()
+    return fila and fila["id"]
 
 
 async def cancelar(conn: AsyncConnection, reserva_id: int, chat_id: int) -> tuple[bool, str | None]:

@@ -18,3 +18,4 @@ WEB_PORT = int(os.getenv("WEB_PORT", "8000"))
 GOOGLE_OAUTH_CREDENTIALS = os.getenv("GOOGLE_OAUTH_CREDENTIALS", "gcp-oauth.keys.json")  # cliente OAuth (escritorio)
 GOOGLE_TOKEN = os.getenv("GOOGLE_TOKEN", "google-token.json")  # lo crea `autorizar`; secreto, fuera de git
 CALENDAR_ID = os.getenv("CALENDAR_ID", "")  # vacío = sin Calendar
+TPV_KEY = os.getenv("TPV_KEY", "")  # clave que manda la caja en X-TPV-Key; vacío = POST /tpv/ticket desactivado

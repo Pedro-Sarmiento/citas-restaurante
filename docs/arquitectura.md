@@ -9,6 +9,7 @@ configura el horario hablando con otro. Los dos pueden escribir o mandar notas d
 src/citas/
 ├── config.py        lee el .env; el resto importa de aquí
 ├── main.py          arranque: junta las piezas (`uv run citas`)
+├── tpv.py           caja simulada para la demo: manda un ticket a la web (`uv run python -m citas.tpv`)
 ├── dominio/         reglas del restaurante, Python puro
 ├── datos/           SQL a mano, la única capa que habla con Postgres
 ├── agentes/         LangGraph: grafo común (grafo.py), un agente por rol (clientes, jefe), sus herramientas y prompts
@@ -29,6 +30,7 @@ Las importaciones solo apuntan hacia dentro:
 telegram  →  agentes  →  datos  →  dominio
                 ↘ integraciones
 web  ──────────────────→  datos  →  dominio
+tpv  ──(HTTP)──→  web
 ```
 
 - `dominio` no importa nada del proyecto, así que sus tests no necesitan Docker.
@@ -68,6 +70,10 @@ Dónde va cada cambio: una regla del negocio va en `dominio`, una consulta en `d
 | Web: el plano es la reserva | Eliges día, hora y personas; las mesas libres se encienden y al tocar una se abre la comanda. La web no usa el LLM: va directa a `datos` y `dominio` por una API de cuatro rutas (`web/app.py`). |
 | Cliente web identificado por email | `reservas.chat_id` pasa a opcional y hay columna `email`; la BD exige uno de los dos (`de_alguien`). Sin cuentas ni login: para cambiar o cancelar, hoy hay que llamar. A las reservas web no se les avisa si el jefe las recoloca, porque aún no se envía correo. |
 | En la web el cliente elige mesa, pero sin desperdiciar | `dominio.mesas.elegibles`: las libres que caben, como mucho del tamaño libre siguiente al justo (una pareja ve mesas de 2 o de 4, nunca la de 8). La primera es la que elegiría `mesas_para`, así que web y bot no se contradicen. El servidor vuelve a comprobarlo al reservar y la BD sigue impidiendo la doble reserva. |
+| La asistencia sale de la caja (TPV): `POST /tpv/ticket` en la web | Al cerrar una cuenta, la caja manda id de ticket, mesa, hora y total con la cabecera `X-TPV-Key` (`TPV_KEY`; vacía = ruta desactivada, responde 404). El servidor busca la reserva de esa mesa que ya había empezado y terminó hace como mucho `MARGEN_TICKET` (1 h: la cuenta se cierra después del fin); si encajan dos, la que termina más cerca de la hora del ticket. Idempotente por id (`on conflict do nothing`): la caja puede reenviar. Un ticket sin reserva también se guarda: es alguien que vino sin reservar, y además prueba que la caja funcionaba ese día. No hay caja real: `citas.tpv` la simula. |
+| No-show = reserva terminada hace más de `MARGEN_TICKET` sin ticket, solo si la caja funcionaba | Sin esa condición, todas las reservas de antes de instalar la caja serían no-shows. Cuenta solo si la reserva empezó después del primer ticket de la historia y si ese día de servicio (corte a las 06:00, como `ocupadas_del_dia`) hubo algún ticket: un día sin ninguno, la caja estaba apagada. Con `MAX_NO_SHOWS` (3), `reservar` se niega y pide llamar, en el bot (por `chat_id`) y en la web (por email, 403). Límites: en la web basta otro email para esquivarlo, y los no-shows no caducan (perdonar a alguien es SQL a mano). |
+| Feedback por un job del bot, igual que los recordatorios | La caja habla con la web y el feedback sale por el bot: son procesos distintos, así que se comunican por la BD. Cada 15 min, `datos.reservas.por_valorar` da las reservas de Telegram con ticket de las últimas 24 h y sin `feedback_pedido`; se envía "¿Qué tal la cena?…", se marca y se apunta en la conversación (`anotar`) para que el agente entienda "un 4". Se pide una vez y no se insiste. La herramienta `valorar` no recibe número de reserva: guarda en la última del chat a la que se preguntó y aún no tiene nota, y nunca pisa una nota ya puesta. |
+| Descuento por fidelidad decidido por código (`dominio.asistencia.descuento`) | Cada `RESERVAS_PARA_DESCUENTO` (10) reservas con ticket, la siguiente lleva `DESCUENTO` (20 %): toca si `con_ticket // 10 > descontadas`, así dos reservas futuras no se llevan dos descuentos. Se guarda en `reservas.descuento` al crearla y se ve en la confirmación del bot, en la respuesta de la web, en la descripción del evento de Calendar (para el camarero) y en `reservas_del_dia` del jefe. El LLM solo lo cuenta; el prompt le prohíbe prometer descuentos. |
 | Plano en SVG dibujado a mano, sin Blender ni vídeo | La geometría sale de `docs/plano-casa-pit.jpeg` y vive en `plano.js` (es dibujo, no regla). En el móvil se gira 90° para que las mesas sean más grandes que un dedo. Las mesas son botones con su etiqueta y se usan con teclado. Las animaciones (entrada con zoom, mesas que se encienden desde la puerta, comanda, ticket) son CSS y se apagan con `prefers-reduced-motion`. Desde las 19:00 el plano pasa a modo noche. |
 
 ## Ejecutar
@@ -78,10 +84,18 @@ uv run pytest          # tests; los de BD se saltan si Postgres no está levanta
 uv run citas-web       # la web en http://localhost:8000 (WEB_PORT para cambiarlo)
 ```
 
-Una BD creada antes de la web necesita la migración de las reservas por email:
+Una BD creada antes necesita las migraciones que le falten, en orden (`schema.sql` solo corre con el volumen vacío):
 
 ```bash
-docker compose exec -T db psql -U citas citas < sql/migraciones/001_reservas_web.sql
+docker compose exec -T db psql -U citas citas < sql/migraciones/001_reservas_web.sql   # reservas por email
+docker compose exec -T db psql -U citas citas < sql/migraciones/002_tickets.sql        # caja, feedback, descuento
+```
+
+Caja simulada (con la web en marcha y `TPV_KEY` en el `.env`; el script usa la misma clave):
+
+```bash
+uv run python -m citas.tpv --mesa 5 --total 48.50               # cierra un ticket ahora
+uv run python -m citas.tpv --mesa 5 --total 48.50 --hora 23:10  # a otra hora (y --fecha AAAA-MM-DD)
 ```
 
 Evals (llaman a Anthropic, cuestan dinero; no necesitan Postgres):

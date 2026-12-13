@@ -130,6 +130,8 @@ async def correr_caso(caso: Caso) -> dict:
     respuestas: list[str] = []
     try:
         agente = crear(caso, llamadas)
+        for texto in caso.anotados:
+            await agente.anotar(1, texto)
         for mensaje in caso.mensajes:
             respuestas.append(await agente.responder(1, mensaje))
         fallos = evaluar(caso, llamadas, respuestas)

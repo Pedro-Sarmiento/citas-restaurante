@@ -1,5 +1,6 @@
 """Lo que se manda a Google Calendar, sin llamar a Google."""
 
+from dataclasses import replace
 from datetime import datetime
 
 from citas.dominio.horario import TZ
@@ -43,3 +44,10 @@ def test_reintenta_dos_veces_y_luego_lo_deja_en_el_log(monkeypatch, caplog):
     intentos.clear()
     assert asyncio.run(calendario._con_reintentos("crear", google(fallos=3))) is None  # 1 + 2 reintentos
     assert len(intentos) == 3 and "no se ha podido crear" in caplog.text
+
+
+def test_evento_con_descuento_para_el_camarero():
+    r = Reserva(9, 123, "Ana", 2, datetime(2026, 12, 19, 21, 0, tzinfo=TZ), datetime(2026, 12, 19, 22, 30, tzinfo=TZ),
+                (1,), "interior", "", descuento=20)
+    assert "DESCUENTO FIDELIDAD: 20 %" in evento(r)["description"]
+    assert "DESCUENTO" not in evento(replace(r, descuento=0))["description"]

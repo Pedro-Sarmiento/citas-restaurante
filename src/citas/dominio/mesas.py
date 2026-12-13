@@ -33,6 +33,7 @@ class Reserva:
     notas: str
     email: str | None = None  # si reservó por la web
     event_id: str | None = None  # su evento en Google Calendar, si ya se ha creado
+    descuento: int = 0  # % por fidelidad (dominio.asistencia); lo aplica el camarero al cobrar
 
 
 @dataclass(frozen=True)

@@ -4,13 +4,16 @@ Como el bot, solo traduce: las reglas están en dominio/ y el SQL en datos/. Aqu
 navegador (que es de cualquiera) y se devuelve JSON.
 """
 
+import hmac
 import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from psycopg import AsyncConnection
+from psycopg.errors import ForeignKeyViolation
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -18,10 +21,11 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from citas import config
-from citas.datos import reservas
+from citas.datos import reservas, tickets
 from citas.datos.horario import horario
 from citas.datos.reservas import MesaOcupada
 from citas.integraciones import calendario
+from citas.dominio.asistencia import bloqueado, descuento
 from citas.dominio.horario import TZ, inicios
 from citas.dominio.mesas import elegibles, huecos
 
@@ -139,6 +143,13 @@ def crear_app(conexion: Conexion, al_arrancar=None, al_parar=None) -> Starlette:
             raise Invalido("Mesa no válida.") from None
 
         async with conexion() as conn:
+            # ponytail: en la web la identidad es el email, y con otro email se esquiva el bloqueo. Sin cuentas no
+            # hay nada mejor; en Telegram el chat_id no se puede cambiar tan fácil.
+            pasado = await tickets.historial(conn, email=email)
+            if bloqueado(pasado):
+                return JSONResponse(
+                    {"error": "No podemos aceptar esta reserva online. Llámanos al 910 000 000 y lo vemos."}, 403
+                )
             d = await horario(conn, inicio.date())
             if inicio not in inicios(inicio.date(), d, datetime.now(TZ)):
                 raise Invalido("Esa hora no está disponible.")
@@ -150,16 +161,46 @@ def crear_app(conexion: Conexion, al_arrancar=None, al_parar=None) -> Starlette:
                 return JSONResponse({"error": "Esa mesa ya no está libre para ese número de personas."}, 409)
             try:
                 reserva_id = await reservas.crear(
-                    conn, None, nombre, personas, opcion, inicio, d.duracion, notas, email=email
+                    conn, None, nombre, personas, opcion, inicio, d.duracion, notas, email=email,
+                    descuento=descuento(pasado),
                 )
             except MesaOcupada:
                 return JSONResponse({"error": "Alguien acaba de reservar esa mesa. Elige otra."}, 409)
         calendario.en_segundo_plano(calendario.reflejar(conexion, reserva_id))
         return JSONResponse(
             {"id": reserva_id, "inicio": inicio.isoformat(), "personas": personas, "nombre": nombre,
-             "mesas": list(opcion.mesas), "zona": opcion.zona},
+             "mesas": list(opcion.mesas), "zona": opcion.zona, "descuento": descuento(pasado)},
             201,
         )
+
+    async def ticket(request: Request) -> JSONResponse:
+        """La caja avisa de una cuenta cerrada. Se asocia sola a la reserva de esa mesa a esa hora."""
+        if not config.TPV_KEY:
+            return JSONResponse({"error": "No encontrado."}, 404)  # desactivado: como si no existiera
+        # compare_digest tarda lo mismo acierte o falle, como el /boss del bot.
+        if not hmac.compare_digest(request.headers.get("x-tpv-key", "").encode(), config.TPV_KEY.encode()):
+            return JSONResponse({"error": "Clave de caja incorrecta."}, 401)
+        try:
+            datos = await request.json()
+        except ValueError:
+            raise Invalido("Petición no válida.") from None
+        if not isinstance(datos, dict):
+            raise Invalido("Petición no válida.")
+        ticket_id = _texto(datos.get("id"), "el id del ticket", 64)
+        cerrado = _inicio(datos.get("cerrado"))
+        try:
+            mesa = int(datos.get("mesa"))
+            total = Decimal(str(datos.get("total")))
+        except (TypeError, ValueError, InvalidOperation):
+            raise Invalido("Mesa o total no válidos.") from None
+        if not total.is_finite() or not 0 <= total < 10**8:  # numeric(10, 2) en la BD
+            raise Invalido("Total no válido.")
+        async with conexion() as conn:
+            try:
+                reserva_id, nuevo = await tickets.guardar(conn, ticket_id, mesa, cerrado, total)
+            except ForeignKeyViolation:
+                raise Invalido("Esa mesa no existe.") from None
+        return JSONResponse({"ticket": ticket_id, "reserva": reserva_id}, 201 if nuevo else 200)
 
     async def invalido(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, 400)
@@ -178,6 +219,7 @@ def crear_app(conexion: Conexion, al_arrancar=None, al_parar=None) -> Starlette:
             Route("/api/dia", dia),
             Route("/api/mesas", mesas),
             Route("/api/reservas", reservar, methods=["POST"]),
+            Route("/tpv/ticket", ticket, methods=["POST"]),
             Mount("/", StaticFiles(directory=ESTATICOS, html=True)),
         ],
         exception_handlers={Invalido: invalido},

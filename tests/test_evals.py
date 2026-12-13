@@ -62,3 +62,22 @@ def test_prohibida_y_debe_decir():
     caso = Caso("x", "jefe", ["hola"], prohibidas=["cambiar_dia"], debe_decir=["910"])
     fallos = correr.evaluar(caso, [{"herramienta": "cambiar_dia", "args": {}, "salida": ""}], ["vale"])
     assert len(fallos) == 2
+
+
+def test_caso_con_mensaje_anotado(monkeypatch):
+    """El "¿Qué tal la cena?" se mete en la conversación antes del primer mensaje, y el LLM lo ve."""
+    vistos = []
+
+    class LLMQueMira(LLMFalso):
+        def _generate(self, messages, *args, **kwargs):
+            vistos.append([m.text for m in messages])
+            return super()._generate(messages, *args, **kwargs)
+
+    monkeypatch.setattr(grafo, "ChatAnthropic", lambda **_: LLMQueMira(responses=[
+        _llamada("valorar", nota=4, comentario="algo salado"), AIMessage("¡Gracias por tu valoración!"),
+    ]))
+    monkeypatch.setattr(grafo, "_fechas", grafo._fechas)
+    caso = next(c for c in CASOS if c.nombre == "feedback_valorar")
+    [pasada] = asyncio.run(correr.correr([caso], veces=1))["feedback_valorar"]
+    assert pasada["fallos"] == []
+    assert caso.anotados[0] in vistos[0]

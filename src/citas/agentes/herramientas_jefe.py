@@ -356,7 +356,7 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool, avisar: Avisar) -> list[B
             return f"No hay reservas el {DIAS[f.weekday()]} {f:%d/%m}."
         return "\n".join(
             f"#{r.id} {r.inicio:%H:%M} · {r.nombre}, {r.comensales} pers. · mesa {'+'.join(map(str, r.mesas))} "
-            f"({r.zona})" + (f" · {r.notas}" if r.notas else "")
+            f"({r.zona})" + (f" · {r.notas}" if r.notas else "") + (f" · {r.descuento} % dto." if r.descuento else "")
             for r in lista
         )
 

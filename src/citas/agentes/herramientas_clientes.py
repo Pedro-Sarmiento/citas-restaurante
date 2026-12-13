@@ -12,10 +12,11 @@ from langgraph.types import interrupt
 from psycopg_pool import AsyncConnectionPool
 
 from citas.agentes.comun import DIAS, cuando, es_si
-from citas.datos import reservas
+from citas.datos import reservas, tickets
 from citas.datos.horario import horario
 from citas.datos.reservas import MesaOcupada
 from citas.integraciones import calendario
+from citas.dominio.asistencia import MAX_NO_SHOWS, bloqueado, descuento
 from citas.dominio.horario import PASO, TZ, inicios
 from citas.dominio.mesas import Zona, huecos, mesas_para
 
@@ -96,23 +97,33 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
         except ValueError:
             return "Fecha y hora no válidas: usa el formato AAAA-MM-DDTHH:MM."
 
+        chat_id = config["configurable"]["chat_id"]
         # Ojo: al confirmar, LangGraph vuelve a ejecutar esta función desde el principio. Todo lo que va antes
         # de interrupt() se repite, así que solo lee de la BD; lo que escribe va después.
         async with pool.connection() as conn:
+            pasado = await tickets.historial(conn, chat_id=chat_id)
             dia = await horario(conn, inicio.date())
             opciones = await reservas.opciones(conn)
             ocupadas = await reservas.ocupadas_del_dia(conn, inicio.date())
+        if bloqueado(pasado):
+            return (
+                f"No se puede reservar por aquí: este cliente no se ha presentado a {MAX_NO_SHOWS} o más reservas. "
+                "Dile, con amabilidad, que llame al restaurante."
+            )
         if inicio not in inicios(inicio.date(), dia, datetime.now(TZ)):
             return f"No se puede reservar {cuando(inicio)}: fuera de horario o ya pasado. Usa buscar_huecos."
         opcion = mesas_para(inicio, comensales, dia.duracion, opciones, ocupadas, zona)
         if opcion is None:
             return f"No hay mesa para {comensales} {cuando(inicio)}" + (f" en {zona}." if zona else ".")
+        dto = descuento(pasado)  # lo decide el código: el LLM solo lo cuenta
 
         respuesta = interrupt(
             f"¿Confirmo la reserva para {comensales} {cuando(inicio)} a nombre de {nombre}"
             + (f", en {zona}" if zona else "")
             + (f" ({notas})" if notas else "")
-            + "? Responde sí o no."
+            + "?"
+            + (f" Por ser cliente habitual, lleva un {dto} % de descuento." if dto else "")
+            + " Responde sí o no."
         )
         if not es_si(respuesta, SI_AL_RESERVAR):
             return f"El cliente no ha confirmado. Ha respondido: «{respuesta}». No se ha guardado nada."
@@ -120,12 +131,15 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
         try:
             async with pool.connection() as conn:
                 reserva_id = await reservas.crear(
-                    conn, config["configurable"]["chat_id"], nombre, comensales, opcion, inicio, dia.duracion, notas
+                    conn, chat_id, nombre, comensales, opcion, inicio, dia.duracion, notas, descuento=dto
                 )
         except MesaOcupada:
             return "Justo se acaba de ocupar esa mesa. Ofrece otra hora con buscar_huecos."
         calendario.en_segundo_plano(calendario.reflejar(pool.connection, reserva_id))
-        return f"Reserva #{reserva_id} guardada: {comensales} personas {cuando(inicio)}, {opcion.zona}."
+        return (
+            f"Reserva #{reserva_id} guardada: {comensales} personas {cuando(inicio)}, {opcion.zona}."
+            + (f" Lleva un {dto} % de descuento por fidelidad: díselo." if dto else "")
+        )
 
     @tool
     async def cancelar_reserva(reserva_id: int, config: RunnableConfig) -> str:
@@ -205,4 +219,18 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
         calendario.en_segundo_plano(calendario.reflejar(pool.connection, r.id))
         return f"Reserva #{r.id} cambiada: {personas} personas {cuando(inicio)}, {opcion.zona}."
 
-    return [buscar_huecos, mis_reservas, reservar, cancelar_reserva, modificar_reserva]
+    @tool
+    async def valorar(nota: int, config: RunnableConfig, comentario: str = "") -> str:
+        """Guarda la valoración del cliente después de que el restaurante le preguntara qué tal la cena.
+
+        nota: del 1 al 5. comentario: lo que haya contado, con sus palabras; vacío si no dice nada.
+        """
+        if not 1 <= nota <= 5:
+            return "La nota tiene que ser del 1 al 5. Pregúntale de nuevo."
+        async with pool.connection() as conn:
+            reserva_id = await reservas.valorar(conn, config["configurable"]["chat_id"], nota, comentario.strip()[:500])
+        if reserva_id is None:
+            return "No hay ninguna cena pendiente de valorar (o ya la valoró). No hace falta guardar nada."
+        return f"Valoración guardada ({nota}/5) en la reserva #{reserva_id}. Dale las gracias."
+
+    return [buscar_huecos, mis_reservas, reservar, cancelar_reserva, modificar_reserva, valorar]

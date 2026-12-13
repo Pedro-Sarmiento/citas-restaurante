@@ -79,13 +79,69 @@ uv run citas-web              # la web, en otra terminal → http://localhost:80
 | 6.1 | Reserva por el bot para mañana a una hora que caiga dentro de 24 h | [ ] Llega el recordatorio (según la regla elegida en la etapa 2). |
 | 6.2 | Respóndele "cancélala" | Sabe de qué reserva hablas. |
 
-## 7. Limpieza
+## 7. Caja simulada: feedback, no-shows y descuento
+
+Antes: `TPV_KEY` en el `.env` (`openssl rand -hex 16`), la migración `002_tickets.sql` aplicada si la BD es
+anterior, y **reinicia bot y web** para que lean la clave. `citas.tpv` es la caja: manda el ticket a la web.
+Sustituye `TU_CHAT_ID` como en la limpieza.
+
+| # | Acción | Qué debe pasar |
+|---|---|---|
+| 7.1 | Reserva por el bot **para hoy**, a la próxima hora libre. Apunta la mesa: `¿Qué reservas hay hoy?` como jefe, o el evento de Calendar | Reserva #N en la mesa M. |
+| 7.2 | `uv run python -m citas.tpv --mesa M --total 48.50 --hora HH:MM` con una hora entre el inicio de la reserva y 1 h después de su fin | Imprime `→ reserva #N`. |
+| 7.3 | Repite el mismo comando con `--id` igual al que imprimió | Misma reserva: el ticket no se duplica. |
+| 7.4 | `uv run python -m citas.tpv --mesa 3 --total 12` (mesa sin reserva) | `→ sin reserva (cliente sin reservar)`. |
+| 7.5 | Espera (el job pasa cada 15 min; o reinicia el bot, que pasa al arrancar) | [ ] Llega "¿Qué tal la cena, …? Puntúa del 1 al 5…". Solo una vez. |
+| 7.6 | `Un 4, el arroz algo salado` | Da las gracias. [ ] En la BD: `select nota, comentario from reservas where id = N;` → 4 y el comentario. |
+| 7.7 | `Bueno, mejor un 5` | No pisa la nota: ya estaba valorada. |
+| 7.8 | Crea 3 no-shows con el SQL de abajo (reservas pasadas sin ticket, en días en que la caja cobró algo) | — |
+| 7.9 | `Mesa para 2 el DÍA a las 21:00 a nombre de Prueba` | [ ] No pregunta "¿Confirmo…?": dice que llames al restaurante y da el 910 000 000. |
+| 7.10 | En la web, reserva con un email que tenga 3 no-shows (cambia `chat_id` por `email` en el SQL) | [ ] "No podemos aceptar esta reserva online. Llámanos…". Con otro email sí deja (límite conocido). |
+| 7.11 | Quita los no-shows (SQL de abajo) y crea 10 reservas pasadas con ticket | — |
+| 7.12 | `Mesa para 2 el DÍA a las 21:30 a nombre de Prueba` | [ ] "¿Confirmo…? Por ser cliente habitual, lleva un 20 % de descuento." Responde `sí`: lo repite al confirmar. |
+| 7.13 | — | [ ] En Calendar, la descripción del evento dice "DESCUENTO FIDELIDAD: 20 %". |
+| 7.14 | Como jefe: `¿Qué reservas hay el DÍA?` | [ ] La reserva sale con "20 % dto.". |
+| 7.15 | Otra reserva más | Sin descuento: el siguiente toca a las 20 con ticket. |
+
+```bash
+# 7.8: tres no-shows (ayer, anteayer y el día anterior), con un ticket "sin reservar" cada día
+docker compose exec -T db psql -U citas citas <<'SQL'
+with r as (
+  insert into reservas (chat_id, nombre, comensales, periodo)
+  select TU_CHAT_ID, 'Prueba no-show', 2, tstzrange(t, t + interval '90 minutes')
+  from generate_series(1, 3) n, lateral (select (current_date - n + time '21:00') at time zone 'Europe/Madrid' as t) x
+  returning id, periodo
+)
+insert into reserva_mesas select id, 11, periodo from r;
+insert into tickets (id, mesa_id, cerrado, total)
+select 'demo-dia-' || n, 3, (current_date - n + time '14:00') at time zone 'Europe/Madrid', 20
+from generate_series(1, 3) n;
+SQL
+
+# 7.11: fuera los no-shows, y diez cenas pasadas con ticket
+docker compose exec -T db psql -U citas citas <<'SQL'
+delete from reservas where chat_id = TU_CHAT_ID and nombre = 'Prueba no-show';
+with r as (
+  insert into reservas (chat_id, nombre, comensales, periodo, feedback_pedido)
+  select TU_CHAT_ID, 'Prueba fiel', 2, tstzrange(t, t + interval '90 minutes'), true
+  from generate_series(1, 10) n, lateral (select (current_date - 10 - n + time '13:00') at time zone 'Europe/Madrid' as t) x
+  returning id, periodo
+), m as (
+  insert into reserva_mesas select id, 11, periodo from r
+)
+insert into tickets (id, mesa_id, cerrado, total, reserva_id)
+select 'demo-fiel-' || id, 11, upper(periodo), 35, id from r;
+SQL
+```
+
+## 8. Limpieza
 
 Sustituye `TU_CHAT_ID` (en un chat privado es tu id de usuario: sale en el log como "Login de jefe: usuario …"), `EMAIL_DE_PRUEBA` y `DÍA` (AAAA-MM-DD):
 
 ```bash
 docker compose exec -T db psql -U citas citas <<'SQL'
 delete from reservas where chat_id = TU_CHAT_ID or email = 'EMAIL_DE_PRUEBA';
+delete from tickets where id like 'demo-%' or id like 'T-%';  -- los de la caja simulada (sección 7)
 delete from cambios where fecha = 'DÍA';  -- el cierre de la prueba 4.4
 delete from checkpoint_writes where thread_id like '%-TU_CHAT_ID';
 delete from checkpoint_blobs  where thread_id like '%-TU_CHAT_ID';

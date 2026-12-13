@@ -74,7 +74,8 @@ def evento(r: Reserva) -> dict:
     contacto = f"Telegram (chat {r.chat_id})" if r.chat_id else f"web ({r.email})"
     return {
         "summary": f"{r.nombre} · {r.comensales} pers. · mesa {mesas}",
-        "description": f"Reserva #{r.id}\nZona: {r.zona}\nContacto: {contacto}" + (f"\nNotas: {r.notas}" if r.notas else ""),
+        "description": f"Reserva #{r.id}\nZona: {r.zona}\nContacto: {contacto}" + (f"\nNotas: {r.notas}" if r.notas else "")
+        + (f"\nDESCUENTO FIDELIDAD: {r.descuento} %" if r.descuento else ""),
         "startTime": r.inicio.astimezone(TZ).strftime("%Y-%m-%dT%H:%M:%S"),
         "endTime": r.fin.astimezone(TZ).strftime("%Y-%m-%dT%H:%M:%S"),
         "timeZone": "Europe/Madrid",

@@ -48,6 +48,7 @@ _VENTANA_FALLOS = 3600  # segundos
 _MAX_AUDIO = 120  # segundos; un audio más largo ocuparía Parakeet y haría esperar a los demás
 RECORDATORIO = timedelta(minutes=10)  # sin respuesta a "¿Confirmo...?", se le recuerda una vez
 CADA_RECORDATORIO_RESERVAS = timedelta(minutes=15)  # cada cuánto se buscan reservas que recordar
+CADA_FEEDBACK = timedelta(minutes=15)  # cada cuánto se buscan reservas con ticket a las que pedir feedback
 
 
 async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -146,6 +147,38 @@ async def _recordar_reservas(context: ContextTypes.DEFAULT_TYPE) -> None:
             log.exception("No se pudo apuntar el recordatorio en la conversación del chat %s", r.chat_id)
 
 
+def mensaje_feedback(r: Reserva) -> str:
+    return (
+        f"¿Qué tal la cena, {r.nombre}? Puntúa del 1 al 5 y, si quieres, cuéntanos qué te ha parecido. "
+        "Nos ayuda a mejorar."
+    )
+
+
+async def _pedir_feedback(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Cada CADA_FEEDBACK: pide feedback a las reservas de Telegram cuyo ticket ha llegado de la caja.
+
+    La caja habla con la web, que es otro proceso: el aviso pasa por la BD (datos.reservas.por_valorar), igual que
+    los recordatorios. Se pide una sola vez: se marca aunque el cliente no conteste, y no se insiste.
+    """
+    servicios: Servicios = context.bot_data["servicios"]
+    async with servicios.pool.connection() as conn:
+        pendientes = await reservas.por_valorar(conn)
+    for r in pendientes:
+        texto = mensaje_feedback(r)
+        try:
+            await context.bot.send_message(r.chat_id, texto)
+        except TelegramError:
+            log.warning("No se pudo pedir feedback de la reserva %s al chat %s", r.id, r.chat_id)
+            continue  # sin marcar: se reintenta en la siguiente pasada (hasta que el ticket tenga un día)
+        async with servicios.pool.connection() as conn:
+            await reservas.marcar_feedback_pedido(conn, r.id)
+        try:
+            # Para que el agente entienda "un 4, el arroz estaba frío" como respuesta a esto.
+            await servicios.anotar(r.chat_id, texto)
+        except Exception:
+            log.exception("No se pudo apuntar la petición de feedback en la conversación del chat %s", r.chat_id)
+
+
 async def _texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await _atender(update, context)
 
@@ -220,6 +253,7 @@ def crear_app(
     app = Application.builder().token(token).post_init(post_init).post_shutdown(post_shutdown).build()
     # ponytail: la primera pasada es al arrancar; un recordatorio que tocaba con el bot apagado sale entonces.
     app.job_queue.run_repeating(_recordar_reservas, interval=CADA_RECORDATORIO_RESERVAS, first=0)
+    app.job_queue.run_repeating(_pedir_feedback, interval=CADA_FEEDBACK, first=0)
     app.add_handler(CommandHandler("start", _start))
     app.add_handler(CommandHandler("boss", _login))
     app.add_handler(CommandHandler("logout", _logout))

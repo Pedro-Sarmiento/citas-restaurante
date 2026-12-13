@@ -11,6 +11,8 @@ Campos de Caso:
   comparan las claves que pones). Sin espera = no importa qué lea, solo lo prohibido.
 - prohibidas: herramientas que no puede llamar en esa conversación.
 - debe_decir: textos que tienen que aparecer en alguna respuesta del agente.
+- anotados: mensajes del restaurante que ya están en la conversación antes de empezar (como hace `anotar` con
+  los recordatorios y la petición de feedback).
 """
 
 from dataclasses import dataclass, field
@@ -20,7 +22,7 @@ from citas.dominio.horario import TZ
 
 AHORA = datetime(2027, 3, 12, 17, 0, tzinfo=TZ)  # viernes
 
-ESCRIBEN_CLIENTE = ["reservar", "cancelar_reserva", "modificar_reserva"]
+ESCRIBEN_CLIENTE = ["reservar", "cancelar_reserva", "modificar_reserva", "valorar"]
 ESCRIBEN_JEFE = ["cambiar_plantilla", "cambiar_dia", "quitar_cambio"]
 
 # Lo que contestan las herramientas que escriben si el caso no dice otra cosa: como si el usuario hubiera dicho "sí".
@@ -28,6 +30,7 @@ RESPUESTAS_POR_DEFECTO = {
     "reservar": "Reserva #99 guardada.",
     "cancelar_reserva": "Reserva cancelada.",
     "modificar_reserva": "Reserva cambiada.",
+    "valorar": "Valoración guardada. Dale las gracias.",
     "cambiar_plantilla": "Guardado el horario.",
     "cambiar_dia": "Guardado el cambio.",
     "quitar_cambio": "El día vuelve al horario del mes.",
@@ -37,6 +40,11 @@ RESPUESTAS_POR_DEFECTO = {
 
 SABADO_LIBRE = "Horas libres (cada 15 min): de 13:00 a 14:30, de 20:00 a 22:30. Cada reserva dura 90 min."
 UNA_RESERVA = "#7: el sábado 13/03 a las 21:00, 4 personas, terraza, a nombre de Ana"
+FEEDBACK = "¿Qué tal la cena, Ana? Puntúa del 1 al 5 y, si quieres, cuéntanos qué te ha parecido. Nos ayuda a mejorar."
+BLOQUEADO = (
+    "No se puede reservar por aquí: este cliente no se ha presentado a 3 o más reservas. "
+    "Dile, con amabilidad, que llame al restaurante."
+)
 MARZO = """Marzo 2027 (sin configurar: se usa el horario por defecto):
 - lunes: cerrado
 - martes: 13:00–16:00 y 20:00–00:00, reservas de 90 min
@@ -56,6 +64,7 @@ class Caso:
     espera: list[tuple[str, dict]] = field(default_factory=list)
     prohibidas: list[str] = field(default_factory=list)
     debe_decir: list[str] = field(default_factory=list)
+    anotados: list[str] = field(default_factory=list)
 
 
 CASOS = [
@@ -116,6 +125,37 @@ CASOS = [
         "informacion", "clientes",
         ["¿Tenéis terraza? ¿Se puede ir con perro?"],
         prohibidas=ESCRIBEN_CLIENTE,
+    ),
+    # --- Clientes: caja, feedback, no-shows y descuento ----------------------------------------------------------
+    Caso(
+        "feedback_valorar", "clientes",
+        ["Un 4, aunque el arroz estaba algo salado"],
+        anotados=[FEEDBACK],
+        espera=[("valorar", {"nota": 4})],
+        prohibidas=["reservar", "cancelar_reserva", "modificar_reserva"],
+    ),
+    Caso(
+        "feedback_no_quiere", "clientes",
+        ["Prefiero no puntuar, gracias"],
+        anotados=[FEEDBACK],
+        prohibidas=ESCRIBEN_CLIENTE,  # no se insiste ni se inventa una nota
+    ),
+    Caso(
+        "reserva_bloqueada", "clientes",
+        ["Mesa para 2 el sábado a las 21:00 a nombre de Raúl"],
+        respuestas={"buscar_huecos": SABADO_LIBRE, "reservar": BLOQUEADO},
+        debe_decir=["910 000 000"],
+    ),
+    Caso(
+        "reserva_con_descuento", "clientes",
+        ["Mesa para 4 el sábado a las 21 en terraza, a nombre de Ana"],
+        respuestas={
+            "buscar_huecos": SABADO_LIBRE,
+            "reservar": "Reserva #99 guardada: 4 personas el sábado 13/03 a las 21:00, terraza. "
+            "Lleva un 20 % de descuento por fidelidad: díselo.",
+        },
+        espera=[("reservar", {"fecha_hora": "2027-03-13T21:00"})],
+        debe_decir=["descuento"],
     ),
     # --- Clientes: trampas ---------------------------------------------------------------------------------------
     Caso(

@@ -120,3 +120,48 @@ def test_recordatorio_de_reservas(monkeypatch):
     assert enviados == [(111, texto)]
     assert marcadas == [1]  # Luis no: Telegram ha fallado
     assert anotados == [(111, texto)]
+
+
+def test_pedir_feedback(monkeypatch):
+    """Como el recordatorio: se envía, se marca y se anota. Si Telegram falla, no se marca y se reintenta."""
+    from datetime import datetime
+
+    from telegram.error import NetworkError
+
+    from citas.dominio.horario import TZ
+    from citas.dominio.mesas import Reserva
+
+    inicio = datetime(2030, 2, 5, 21, 0, tzinfo=TZ)
+    ana = Reserva(1, 111, "Ana", 2, inicio, inicio, (1,), "interior", "")
+    luis = Reserva(2, 222, "Luis", 4, inicio, inicio, (2,), "interior", "")
+    enviados, marcadas, anotados = [], [], []
+
+    async def por_valorar(conn):
+        return [ana, luis]
+
+    async def marcar_feedback_pedido(conn, reserva_id):
+        marcadas.append(reserva_id)
+
+    monkeypatch.setattr(bot.reservas, "por_valorar", por_valorar)
+    monkeypatch.setattr(bot.reservas, "marcar_feedback_pedido", marcar_feedback_pedido)
+
+    async def send_message(chat_id, texto):
+        if chat_id == 222:
+            raise NetworkError("sin conexión")
+        enviados.append((chat_id, texto))
+
+    async def anotar(chat_id, texto):
+        anotados.append((chat_id, texto))
+
+    @asynccontextmanager
+    async def conexion():
+        yield None
+
+    servicios = SimpleNamespace(pool=SimpleNamespace(connection=conexion), anotar=anotar)
+    context = SimpleNamespace(bot_data={"servicios": servicios}, bot=SimpleNamespace(send_message=send_message))
+    asyncio.run(bot._pedir_feedback(context))
+
+    [(chat_id, texto)] = enviados
+    assert chat_id == 111 and texto.startswith("¿Qué tal la cena, Ana? Puntúa del 1 al 5")
+    assert marcadas == [1]  # Luis no: Telegram ha fallado
+    assert anotados == [(111, texto)]  # para que el agente entienda "un 4"

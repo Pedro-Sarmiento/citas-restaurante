@@ -30,10 +30,27 @@ create table reservas (
   notas       text not null default '',
   event_id    text,
   recordada   boolean not null default false,
+  descuento   int not null default 0 check (descuento between 0 and 100),  -- % que aplica el camarero
+  feedback_pedido boolean not null default false,  -- ya se le preguntó "¿qué tal la cena?" (una sola vez)
+  nota        int check (nota between 1 and 5),
+  comentario  text,
   creada      timestamptz not null default now(),
   constraint de_alguien check (chat_id is not null or email is not null)
 );
 create index on reservas (chat_id);
+create index on reservas (lower(email));
+
+-- Tickets que manda la caja (TPV) al cerrar una cuenta. id es el de la caja: si lo reenvía, no se duplica.
+-- reserva_id null = vino sin reservar (o no se encontró reserva en esa mesa a esa hora).
+create table tickets (
+  id          text primary key,
+  mesa_id     int not null references mesas,
+  cerrado     timestamptz not null,
+  total       numeric(10, 2) not null check (total >= 0),
+  reserva_id  int references reservas on delete set null,
+  recibido    timestamptz not null default now()
+);
+create index on tickets (reserva_id);
 
 -- Qué mesas ocupa cada reserva: una fila si es una mesa suelta, varias si es una combinación.
 -- periodo se repite aquí porque una restricción solo puede mirar columnas de su propia tabla.
