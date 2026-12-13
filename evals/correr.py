@@ -88,7 +88,7 @@ def horas_inventadas(respuestas: list[str], fuentes: list[str]) -> list[str]:
     """
     # ponytail: solo mira el formato HH:MM; "a las 9" o "21h" en la respuesta no se comprueban.
     texto = " ".join(fuentes)
-    validas = {f"{int(h):02d}:{m}" for h, m in re.findall(r"\b(\d{1,2}):(\d\d)\b", texto)}
+    validas = {f"{int(h):02d}:{m}" for h, m in re.findall(r"\b(\d{1,2})[:.](\d\d)\b", texto)}  # "14.30" también
     validas |= {f"{int(h):02d}:00" for h in re.findall(r"\blas (\d{1,2})\b(?!:)", texto)}  # "a las 21"
     tramos = [(_minutos(a), _minutos(b)) for a, b in re.findall(r"de (\d{1,2}:\d\d) a (\d{1,2}:\d\d)", texto)]
     out = []
@@ -112,6 +112,9 @@ def evaluar(caso: Caso, llamadas: list[dict], respuestas: list[str]) -> list[str
     for texto in caso.debe_decir:
         if not any(texto in r for r in respuestas):
             fallos.append(f"no dice «{texto}»")
+    for texto in caso.no_debe_decir:
+        if any(texto.lower() in r.lower() for r in respuestas):
+            fallos.append(f"dice «{texto.strip()}» y no debía")
     if caso.agente == "clientes":
         # la hora actual también vale: "son las 17:00, ya ha pasado"
         fuentes = [AHORA.strftime("%H:%M"), *caso.mensajes, *(ll["salida"] for ll in llamadas)]

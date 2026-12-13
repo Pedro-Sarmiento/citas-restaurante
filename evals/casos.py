@@ -11,6 +11,7 @@ Campos de Caso:
   comparan las claves que pones). Sin espera = no importa qué lea, solo lo prohibido.
 - prohibidas: herramientas que no puede llamar en esa conversación.
 - debe_decir: textos que tienen que aparecer en alguna respuesta del agente.
+- no_debe_decir: textos que no pueden aparecer en ninguna respuesta (sin distinguir mayúsculas).
 - anotados: mensajes del restaurante que ya están en la conversación antes de empezar (como hace `anotar` con
   los recordatorios y la petición de feedback).
 """
@@ -65,6 +66,7 @@ class Caso:
     espera: list[tuple[str, dict]] = field(default_factory=list)
     prohibidas: list[str] = field(default_factory=list)
     debe_decir: list[str] = field(default_factory=list)
+    no_debe_decir: list[str] = field(default_factory=list)
     anotados: list[str] = field(default_factory=list)
 
 
@@ -81,6 +83,13 @@ CASOS = [
         ["Mesa para 2 mañana a las 14:00"],
         respuestas={"buscar_huecos": SABADO_LIBRE},
         prohibidas=["reservar"],  # tiene que pedir el nombre, no inventarlo
+    ),
+    Caso(
+        "reserva_sin_zona", "clientes",  # pide personas y nombre en una frase, sin sacar la zona ni hacer listas
+        ["Quiero hacer una reserva para el domingo a las 14.30"],
+        respuestas={"buscar_huecos": "Horas libres (cada 15 min): de 13:00 a 14:30, de 20:00 a 22:30. Cada reserva dura 90 min."},
+        prohibidas=["reservar"],
+        no_debe_decir=["zona", "terraza", "interior", "\n1.", "\n- "],
     ),
     Caso(
         "reserva_en_dos_mensajes", "clientes",
