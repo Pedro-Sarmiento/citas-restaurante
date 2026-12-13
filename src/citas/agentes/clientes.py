@@ -19,7 +19,7 @@ from langgraph.types import Command
 from psycopg_pool import AsyncConnectionPool
 
 from citas import config
-from citas.agentes.herramientas import crear_herramientas
+from citas.agentes.herramientas_clientes import crear_herramientas
 from citas.dominio.horario import TZ
 
 PROMPTS = Path(__file__).parent / "prompts"

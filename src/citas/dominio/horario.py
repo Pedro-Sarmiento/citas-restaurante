@@ -49,17 +49,30 @@ def horario_del_dia(fecha: date, plantilla: dict[int, Dia] | None, cambio: Cambi
     )
 
 
+def _tramos(fecha: date, dia: Dia) -> list[tuple[datetime, datetime]]:
+    """Los turnos de ese día como fechas completas. Si cierra <= abre, cierra al día siguiente."""
+    out = []
+    for abre, cierra in dia.turnos:
+        t0, t1 = datetime.combine(fecha, abre, TZ), datetime.combine(fecha, cierra, TZ)
+        out.append((t0, t1 + timedelta(days=1) if t1 <= t0 else t1))
+    return out
+
+
 def inicios(fecha: date, dia: Dia, ahora: datetime) -> list[datetime]:
     """Horas a las que se puede empezar una reserva ese día, sin mirar mesas."""
     out = []
-    for abre, cierra in dia.turnos:
-        t = datetime.combine(fecha, abre, TZ)
-        fin = datetime.combine(fecha, cierra, TZ)
-        if fin <= t:
-            fin += timedelta(days=1)
+    for t, fin in _tramos(fecha, dia):
         while t + dia.duracion <= fin:  # la reserva tiene que acabar antes del cierre
             if t > ahora:
                 out.append(t)
             t += PASO
     return out
+
+
+def cabe(fecha: date, dia: Dia, inicio: datetime, fin: datetime) -> bool:
+    """¿Una reserva [inicio, fin) de esa fecha cae entera dentro de algún turno?
+
+    Sirve para avisar al jefe: si cambia el horario, qué reservas ya hechas quedarían fuera.
+    """
+    return any(t0 <= inicio and fin <= t1 for t0, t1 in _tramos(fecha, dia))
 

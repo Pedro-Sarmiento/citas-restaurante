@@ -53,7 +53,11 @@ def test_de_cliente_y_cancelar(en_bd):
     async def prueba(conn):
         rid = await reservas.crear(conn, 111, "Ana", 4, JUNTAS, h("21:00"), DUR, notas="trona")
         [r] = await reservas.de_cliente(conn, 111)
-        assert (r.id, r.inicio, r.mesas, r.zona, r.notas) == (rid, h("21:00"), (1, 2), "interior", "trona")
+        assert (r.id, r.inicio, r.fin, r.mesas, r.zona, r.notas) == (
+            rid, h("21:00"), h("22:30"), (1, 2), "interior", "trona",
+        )
+        assert [x.id for x in await reservas.entre(conn, h("00:00"), h("23:59"))] == [rid]  # el jefe la ve
+        assert await reservas.entre(conn, h("22:00"), h("23:59")) == []  # empieza antes de ese rango
 
         assert await reservas.cancelar(conn, rid, chat_id=222) == (False, None)  # no es suya
         assert await reservas.cancelar(conn, rid, chat_id=111) == (True, None)

@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, time, timedelta
 
-from citas.dominio.horario import TZ, Cambio, Dia, horario_del_dia, inicios
+from citas.dominio.horario import TZ, Cambio, Dia, cabe, horario_del_dia, inicios
 
 LUNES, MARTES, MIERCOLES = date(2027, 2, 1), date(2027, 2, 2), date(2027, 2, 3)
 ANTES = datetime(2027, 1, 1, tzinfo=TZ)  # "ahora" muy anterior: no descarta nada por pasado
@@ -45,3 +45,12 @@ def test_no_ofrece_horas_pasadas():
         "21:15", "21:30", "21:45", "22:00", "22:15", "22:30",
     ]
 
+
+
+def test_cabe():
+    dia = Dia(turnos=((time(13), time(16)), (time(20), time(0))), duracion=timedelta(minutes=90))
+    assert cabe(MARTES, dia, h(MARTES, "14:00"), h(MARTES, "15:30"))
+    assert cabe(MARTES, dia, h(MARTES, "22:30"), h(MARTES, "00:00") + timedelta(days=1))  # hasta medianoche
+    assert not cabe(MARTES, dia, h(MARTES, "15:00"), h(MARTES, "16:30"))  # se pasa del cierre
+    assert not cabe(MARTES, dia, h(MARTES, "17:00"), h(MARTES, "18:30"))  # entre turnos
+    assert not cabe(MARTES, Dia(turnos=(), duracion=timedelta(minutes=90)), h(MARTES, "14:00"), h(MARTES, "15:30"))

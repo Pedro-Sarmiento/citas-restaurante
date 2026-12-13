@@ -24,3 +24,26 @@ def test_horario_desde_bd(en_bd):
         assert dia.duracion == timedelta(hours=2) and dia.turnos == ((time(13), time(16)),)
 
     en_bd(prueba)
+
+
+def test_guardar_y_borrar(en_bd):
+    from citas.datos.horario import borrar_cambio, cambios, guardar_cambio, guardar_plantilla, plantilla
+    from citas.dominio.horario import Cambio, Dia
+
+    async def prueba(conn):
+        febrero = date(2027, 2, 1)
+        comida = Dia(((time(13), time(16)),), timedelta(minutes=90))
+        cerrado = Dia((), timedelta(minutes=90))
+        semana = {d: comida for d in range(7)} | {0: cerrado}
+        await guardar_plantilla(conn, febrero, semana)
+        assert await plantilla(conn, febrero) == semana
+        await guardar_plantilla(conn, febrero, {d: cerrado for d in range(7)})  # sustituye, no duplica
+        assert (await plantilla(conn, febrero))[3] == cerrado
+
+        dos_horas = Cambio(duracion=timedelta(hours=2))
+        await guardar_cambio(conn, MARTES, dos_horas, "un camarero más")
+        await guardar_cambio(conn, MARTES, Cambio(turnos=()), "avería")  # sustituye al anterior
+        assert await cambios(conn, febrero, date(2027, 2, 28)) == {MARTES: (Cambio(turnos=()), "avería")}
+        assert await borrar_cambio(conn, MARTES) and not await borrar_cambio(conn, MARTES)
+
+    en_bd(prueba)

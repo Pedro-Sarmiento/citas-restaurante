@@ -25,6 +25,7 @@ class Reserva:
     nombre: str
     comensales: int
     inicio: datetime  # en hora de Madrid
+    fin: datetime
     mesas: tuple[int, ...]
     zona: Zona
     notas: str
@@ -93,28 +94,38 @@ async def guardar_event_id(conn: AsyncConnection, reserva_id: int, event_id: str
     await conn.execute("update reservas set event_id = %s where id = %s", (event_id, reserva_id))
 
 
-async def de_cliente(conn: AsyncConnection, chat_id: int) -> list[Reserva]:
-    """Las reservas futuras de ese chat, de la más próxima a la más lejana."""
+async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Reserva]:
+    """Reservas con sus mesas y zona, filtradas por un trozo de where (siempre con parámetros %s)."""
     cur = await conn.execute(
-        """
-        select r.id, r.nombre, r.comensales, lower(r.periodo) as inicio, r.notas,
+        f"""
+        select r.id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas,
                array_agg(rm.mesa_id order by rm.mesa_id) as mesas, min(m.zona) as zona
         from reservas r
         join reserva_mesas rm on rm.reserva_id = r.id
         join mesas m on m.id = rm.mesa_id
-        where r.chat_id = %s and lower(r.periodo) > now()
+        where {filtro}
         group by r.id
         order by inicio
         """,
-        (chat_id,),
+        params,
     )
     return [
         Reserva(
-            f["id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), tuple(f["mesas"]), f["zona"],
-            f["notas"],
+            f["id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), f["fin"].astimezone(TZ),
+            tuple(f["mesas"]), f["zona"], f["notas"],
         )
         for f in await cur.fetchall()
     ]
+
+
+async def de_cliente(conn: AsyncConnection, chat_id: int) -> list[Reserva]:
+    """Las reservas futuras de ese chat, de la más próxima a la más lejana."""
+    return await _listar(conn, "r.chat_id = %s and lower(r.periodo) > now()", (chat_id,))
+
+
+async def entre(conn: AsyncConnection, desde: datetime, hasta: datetime) -> list[Reserva]:
+    """Todas las reservas (de cualquier cliente) que empiezan en [desde, hasta). Para el jefe."""
+    return await _listar(conn, "lower(r.periodo) >= %s and lower(r.periodo) < %s", (desde, hasta))
 
 
 async def cancelar(conn: AsyncConnection, reserva_id: int, chat_id: int) -> tuple[bool, str | None]:

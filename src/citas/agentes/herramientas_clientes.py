@@ -4,8 +4,6 @@ Cada herramienta devuelve texto para el LLM, también cuando algo falla: así pu
 El chat_id llega por la config de LangGraph, no como argumento: el LLM no puede elegir de quién son las reservas.
 """
 
-import re
-import unicodedata
 from datetime import date, datetime, timedelta
 
 from langchain_core.runnables import RunnableConfig
@@ -13,50 +11,15 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.types import interrupt
 from psycopg_pool import AsyncConnectionPool
 
+from citas.agentes.comun import DIAS, cuando, es_si
 from citas.datos import reservas
 from citas.datos.horario import horario
 from citas.datos.reservas import MesaOcupada
 from citas.dominio.horario import PASO, TZ, inicios
 from citas.dominio.mesas import Zona, huecos, mesas_para
 
-_DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-_SI = {
-    "si", "sip", "sep", "yes", "vale", "va", "ok", "okey", "okay", "dale", "venga", "claro", "hecho",
-    "confirmo", "confirmado", "confirmar", "confirma", "adelante", "perfecto", "perfect", "correcto", "exacto",
-    "genial", "estupendo", "fenomenal", "guay", "bien", "afirmativo", "porfa", "porfavor", "sisi",
-}
 SI_AL_RESERVAR = frozenset({"reserva", "reservala", "reservamela"})
 SI_AL_CANCELAR = frozenset({"cancela", "cancelala", "cancelamela", "anula", "anulala", "borrala"})
-_FRASES_SI = {"de acuerdo", "por supuesto", "eso es", "me parece bien", "me vale", "esta bien", "todo bien", "por favor"}
-_EMOJIS_SI = ("👍", "✅", "👌", "🙌", "👏")
-
-
-def _normalizar(texto: str) -> list[str]:
-    """Minúsculas, sin tildes ni signos, y sin letras repetidas: "¡Síííí!" -> ["si"], "vaaale" -> ["vale"]."""
-    sin_tildes = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode()
-    palabras = re.sub(r"[^a-z ]", " ", sin_tildes).split()
-    return [re.sub(r"(.)\1+", r"\1", p) for p in palabras]
-
-
-_SI_NORMALIZADO = {_normalizar(p)[0] for p in _SI}
-_FRASES_NORMALIZADAS = {" ".join(_normalizar(f)) for f in _FRASES_SI}
-
-
-def es_si(respuesta: str, tambien: frozenset[str] = frozenset()) -> bool:
-    """¿Es un sí claro? "sí", "vale, perfecto", "de acuerdo", "👍" -> True.
-
-    "sí, pero a las 22" -> False: es demasiado larga para estar seguros, así que vuelve al LLM como "no confirmado".
-    tambien: palabras que cuentan como sí solo en esta pregunta (SI_AL_RESERVAR, SI_AL_CANCELAR).
-    """
-    palabras = _normalizar(respuesta)
-    # ponytail: heurística por palabras; respuestas largas o con matices las decide el LLM.
-    if len(palabras) > 4:
-        return False
-    if respuesta.strip().startswith(_EMOJIS_SI):  # "👍", "✅ gracias"
-        return True
-    if not palabras:  # otros emojis o signos sueltos
-        return False
-    return palabras[0] in _SI_NORMALIZADO | tambien or any(" ".join(palabras).startswith(f) for f in _FRASES_NORMALIZADAS)
 
 
 def resumir(horas: list[datetime]) -> str:
@@ -68,10 +31,6 @@ def resumir(horas: list[datetime]) -> str:
         else:
             tramos.append([t, t])
     return ", ".join(f"a las {a:%H:%M}" if a == b else f"de {a:%H:%M} a {b:%H:%M}" for a, b in tramos)
-
-
-def _cuando(t: datetime) -> str:
-    return f"el {_DIAS[t.weekday()]} {t:%d/%m} a las {t:%H:%M}"
 
 
 def _rango_del_dia(fecha: date) -> tuple[datetime, datetime]:
@@ -99,7 +58,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
             ocupadas = await reservas.ocupadas(conn, *_rango_del_dia(dia_fecha))
 
         if not dia.turnos:
-            return f"El {_DIAS[dia_fecha.weekday()]} {dia_fecha:%d/%m} el restaurante está cerrado."
+            return f"El {DIAS[dia_fecha.weekday()]} {dia_fecha:%d/%m} el restaurante está cerrado."
         maximo = max(o.plazas for o in opciones)
         if comensales > maximo:
             return f"Por el bot solo se reserva hasta {maximo} personas. Para más, que llamen al restaurante."
@@ -117,7 +76,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
         if not lista:
             return "Este cliente no tiene reservas pendientes."
         return "\n".join(
-            f"#{r.id}: {_cuando(r.inicio)}, {r.comensales} personas, {r.zona}, a nombre de {r.nombre}"
+            f"#{r.id}: {cuando(r.inicio)}, {r.comensales} personas, {r.zona}, a nombre de {r.nombre}"
             + (f" (notas: {r.notas})" if r.notas else "")
             for r in lista
         )
@@ -148,13 +107,13 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
             opciones = await reservas.opciones(conn)
             ocupadas = await reservas.ocupadas(conn, *_rango_del_dia(inicio.date()))
         if inicio not in inicios(inicio.date(), dia, datetime.now(TZ)):
-            return f"No se puede reservar {_cuando(inicio)}: fuera de horario o ya pasado. Usa buscar_huecos."
+            return f"No se puede reservar {cuando(inicio)}: fuera de horario o ya pasado. Usa buscar_huecos."
         opcion = mesas_para(inicio, comensales, dia.duracion, opciones, ocupadas, zona)
         if opcion is None:
-            return f"No hay mesa para {comensales} {_cuando(inicio)}" + (f" en {zona}." if zona else ".")
+            return f"No hay mesa para {comensales} {cuando(inicio)}" + (f" en {zona}." if zona else ".")
 
         respuesta = interrupt(
-            f"¿Confirmo la reserva para {comensales} {_cuando(inicio)} a nombre de {nombre}"
+            f"¿Confirmo la reserva para {comensales} {cuando(inicio)} a nombre de {nombre}"
             + (f", en {zona}" if zona else "")
             + (f" ({notas})" if notas else "")
             + "? Responde sí o no."
@@ -169,7 +128,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
                 )
         except MesaOcupada:
             return "Justo se acaba de ocupar esa mesa. Ofrece otra hora con buscar_huecos."
-        return f"Reserva #{reserva_id} guardada: {comensales} personas {_cuando(inicio)}, {opcion.zona}."
+        return f"Reserva #{reserva_id} guardada: {comensales} personas {cuando(inicio)}, {opcion.zona}."
 
     @tool
     async def cancelar_reserva(reserva_id: int, config: RunnableConfig) -> str:
@@ -181,7 +140,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
             return f"No hay ninguna reserva #{reserva_id} pendiente de este cliente. Usa mis_reservas."
         r = suya[0]
 
-        respuesta = interrupt(f"¿Cancelo tu reserva para {r.comensales} {_cuando(r.inicio)}? Responde sí o no.")
+        respuesta = interrupt(f"¿Cancelo tu reserva para {r.comensales} {cuando(r.inicio)}? Responde sí o no.")
         if not es_si(respuesta, SI_AL_CANCELAR):
             return f"El cliente no ha confirmado. Ha respondido: «{respuesta}». La reserva sigue en pie."
 
