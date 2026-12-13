@@ -11,7 +11,7 @@ from psycopg.errors import ExclusionViolation
 from psycopg.types.range import Range
 
 from citas.dominio.horario import TZ
-from citas.dominio.mesas import Opcion, Periodo, Reserva
+from citas.dominio.mesas import RECORDAR_ANTES, Opcion, Periodo, Reserva
 
 
 class MesaOcupada(Exception):
@@ -65,6 +65,7 @@ async def crear(
     """Guarda la reserva y sus mesas. Devuelve el id. Lanza MesaOcupada si alguna ya no está libre.
 
     chat_id si llega por Telegram, email si llega por la web (la BD exige uno de los dos).
+    Si empieza dentro de RECORDAR_ANTES nace ya recordada: el cliente la acaba de confirmar.
     """
     periodo = Range(inicio, inicio + duracion, "[)")
     try:
@@ -72,9 +73,9 @@ async def crear(
         # Si quien llama ya tiene una transacción abierta, esto es un savepoint dentro de ella.
         async with conn.transaction():
             cur = await conn.execute(
-                "insert into reservas (chat_id, email, nombre, comensales, periodo, notas)"
-                " values (%s, %s, %s, %s, %s, %s) returning id",
-                (chat_id, email, nombre, comensales, periodo, notas),
+                "insert into reservas (chat_id, email, nombre, comensales, periodo, notas, recordada)"
+                " values (%s, %s, %s, %s, %s, %s, %s <= now() + %s) returning id",
+                (chat_id, email, nombre, comensales, periodo, notas, inicio, RECORDAR_ANTES),
             )
             reserva_id = (await cur.fetchone())["id"]
             for mesa_id in opcion.mesas:
@@ -99,14 +100,16 @@ async def mover(
 
     Se usa al recolocar por un cambio de horario y cuando el cliente modifica su reserva. Es una sola transacción:
     la reserva nunca se queda sin mesa ni con dos.
+    Vuelve a quedar por recordar, salvo que la nueva hora caiga dentro de RECORDAR_ANTES: en los dos casos que la
+    mueven (lo pide el cliente o la recoloca el jefe) el cliente acaba de recibir la hora nueva.
     """
     periodo = Range(inicio, inicio + duracion, "[)")
     try:
         async with conn.transaction():
             await conn.execute(
-                "update reservas set periodo = %s, comensales = coalesce(%s, comensales), recordada = false"
+                "update reservas set periodo = %s, comensales = coalesce(%s, comensales), recordada = %s <= now() + %s"
                 " where id = %s",
-                (periodo, comensales, reserva_id),
+                (periodo, comensales, inicio, RECORDAR_ANTES, reserva_id),
             )
             await conn.execute("delete from reserva_mesas where reserva_id = %s", (reserva_id,))
             for mesa_id in opcion.mesas:
@@ -166,6 +169,25 @@ async def de_cliente(conn: AsyncConnection, chat_id: int) -> list[Reserva]:
 async def entre(conn: AsyncConnection, desde: datetime, hasta: datetime) -> list[Reserva]:
     """Todas las reservas (de cualquier cliente) que empiezan en [desde, hasta). Para el jefe."""
     return await _listar(conn, "lower(r.periodo) >= %s and lower(r.periodo) < %s", (desde, hasta))
+
+
+async def por_recordar(conn: AsyncConnection, antes: timedelta = RECORDAR_ANTES) -> list[Reserva]:
+    """Reservas de Telegram que empiezan dentro de `antes` y aún no se han recordado.
+
+    Las de la web (sin chat_id) no salen: todavía no se envía correo.
+    """
+    return await _listar(
+        conn,
+        "not r.recordada and r.chat_id is not null and lower(r.periodo) > now() and lower(r.periodo) <= now() + %s",
+        (antes,),
+    )
+
+
+async def marcar_recordada(conn: AsyncConnection, reserva: Reserva) -> None:
+    """Solo si sigue a la misma hora: si se ha movido mientras se enviaba el mensaje, la hora nueva se recordará."""
+    await conn.execute(
+        "update reservas set recordada = true where id = %s and lower(periodo) = %s", (reserva.id, reserva.inicio)
+    )
 
 
 async def cancelar(conn: AsyncConnection, reserva_id: int, chat_id: int) -> tuple[bool, str | None]:

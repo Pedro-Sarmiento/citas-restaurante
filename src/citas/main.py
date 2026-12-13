@@ -47,6 +47,7 @@ def main() -> None:
             jefe=jefe.responder,
             pendiente=clientes.pendiente,
             transcribir=transcripcion.transcribir,
+            anotar=clientes.anotar,
         )
 
     app = crear_app(config.TELEGRAM_TOKEN, al_arrancar, pool.close)

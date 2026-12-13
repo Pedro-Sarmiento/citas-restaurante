@@ -20,8 +20,10 @@ from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from citas import config
+from citas.agentes.comun import cuando
 from citas.agentes.grafo import CADUCIDAD_CONFIRMACION
-from citas.datos import admins
+from citas.datos import admins, reservas
+from citas.dominio.mesas import Reserva
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +39,7 @@ class Servicios:
     jefe: Responder  # agente de administración
     pendiente: Callable[[int], Awaitable[str | None]]  # confirmación del cliente que espera respuesta
     transcribir: Callable[[Path], Awaitable[str]]  # audio -> texto ("" si no se entiende)
+    anotar: Callable[[int, str], Awaitable[None]]  # apunta un mensaje del bot en la conversación del cliente
 
 
 BIENVENIDA = "¡Hola! Soy el asistente de reservas del restaurante. Puedo informarte, reservar o cancelar. ¿Qué necesitas?"
@@ -44,6 +47,7 @@ _MAX_FALLOS = 5
 _VENTANA_FALLOS = 3600  # segundos
 _MAX_AUDIO = 120  # segundos; un audio más largo ocuparía Parakeet y haría esperar a los demás
 RECORDATORIO = timedelta(minutes=10)  # sin respuesta a "¿Confirmo...?", se le recuerda una vez
+CADA_RECORDATORIO_RESERVAS = timedelta(minutes=15)  # cada cuánto se buscan reservas que recordar
 
 
 async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -110,6 +114,36 @@ async def _recordar(context: ContextTypes.DEFAULT_TYPE) -> None:
     await context.bot.send_message(
         job.chat_id, f"Recuerda confirmar tu reserva en los próximos {minutos} minutos. Si no, tendrás que hacerla de nuevo."
     )
+
+
+def mensaje_recordatorio(r: Reserva) -> str:
+    return (
+        f"Hola, {r.nombre}. Te recordamos tu reserva para {r.comensales} personas {cuando(r.inicio)}. "
+        "Si quieres cambiarla o cancelarla, respóndeme a este mensaje."
+    )
+
+
+async def _recordar_reservas(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Cada CADA_RECORDATORIO_RESERVAS: avisa de las reservas que empiezan en menos de 24 h y aún no se han recordado."""
+    servicios: Servicios = context.bot_data["servicios"]
+    async with servicios.pool.connection() as conn:
+        pendientes = await reservas.por_recordar(conn)
+    for r in pendientes:
+        texto = mensaje_recordatorio(r)
+        try:
+            await context.bot.send_message(r.chat_id, texto)
+        except TelegramError:
+            # Sin marcar: se reintenta en la siguiente pasada. Si el cliente ha bloqueado el bot, se reintentará
+            # cada pasada hasta que empiece la reserva (ponytail: aceptable con pocos clientes).
+            log.warning("No se pudo recordar la reserva %s al chat %s", r.id, r.chat_id)
+            continue
+        async with servicios.pool.connection() as conn:
+            await reservas.marcar_recordada(conn, r)
+        try:
+            # Después de marcar: si esto falla, mejor que el agente no lo sepa que mandar el mensaje dos veces.
+            await servicios.anotar(r.chat_id, texto)
+        except Exception:
+            log.exception("No se pudo apuntar el recordatorio en la conversación del chat %s", r.chat_id)
 
 
 async def _texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -184,6 +218,8 @@ def crear_app(
         await al_parar()
 
     app = Application.builder().token(token).post_init(post_init).post_shutdown(post_shutdown).build()
+    # ponytail: la primera pasada es al arrancar; un recordatorio que tocaba con el bot apagado sale entonces.
+    app.job_queue.run_repeating(_recordar_reservas, interval=CADA_RECORDATORIO_RESERVAS, first=0)
     app.add_handler(CommandHandler("start", _start))
     app.add_handler(CommandHandler("boss", _login))
     app.add_handler(CommandHandler("logout", _logout))

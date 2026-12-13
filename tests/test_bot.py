@@ -45,6 +45,7 @@ def _montar(monkeypatch, sesion, duracion=5):
         jefe=agente("jefe"),
         pendiente=nada,  # sin confirmación pendiente: no se programa recordatorio
         transcribir=transcribir,
+        anotar=nada,
     )
     voz = SimpleNamespace(get_file=get_file, duration=duracion)
     update = SimpleNamespace(
@@ -73,3 +74,49 @@ def test_audio_largo_no_se_transcribe(monkeypatch):
     enviados, _, transcritos = _montar(monkeypatch, None, duracion=bot._MAX_AUDIO + 1)
     assert transcritos == []
     assert enviados[0].startswith("El audio es muy largo")
+
+
+def test_recordatorio_de_reservas(monkeypatch):
+    """Se envía, se marca y se anota. Si Telegram falla, esa reserva no se marca: se reintenta en la siguiente pasada."""
+    from datetime import datetime
+
+    from telegram.error import NetworkError
+
+    from citas.dominio.horario import TZ
+    from citas.dominio.mesas import Reserva
+
+    inicio = datetime(2030, 2, 5, 21, 0, tzinfo=TZ)
+    ana = Reserva(1, 111, "Ana", 2, inicio, inicio, (1,), "interior", "")
+    luis = Reserva(2, 222, "Luis", 4, inicio, inicio, (2,), "interior", "")
+    enviados, marcadas, anotados = [], [], []
+
+    async def por_recordar(conn):
+        return [ana, luis]
+
+    async def marcar_recordada(conn, r):
+        marcadas.append(r.id)
+
+    monkeypatch.setattr(bot.reservas, "por_recordar", por_recordar)
+    monkeypatch.setattr(bot.reservas, "marcar_recordada", marcar_recordada)
+
+    async def send_message(chat_id, texto):
+        if chat_id == 222:
+            raise NetworkError("sin conexión")
+        enviados.append((chat_id, texto))
+
+    async def anotar(chat_id, texto):
+        anotados.append((chat_id, texto))
+
+    @asynccontextmanager
+    async def conexion():
+        yield None
+
+    servicios = SimpleNamespace(pool=SimpleNamespace(connection=conexion), anotar=anotar)
+    context = SimpleNamespace(bot_data={"servicios": servicios}, bot=SimpleNamespace(send_message=send_message))
+    asyncio.run(bot._recordar_reservas(context))
+
+    texto = "Hola, Ana. Te recordamos tu reserva para 2 personas el martes 05/02 a las 21:00. " \
+        "Si quieres cambiarla o cancelarla, respóndeme a este mensaje."
+    assert enviados == [(111, texto)]
+    assert marcadas == [1]  # Luis no: Telegram ha fallado
+    assert anotados == [(111, texto)]

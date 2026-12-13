@@ -13,6 +13,11 @@ Zona = Literal["interior", "terraza"]
 Periodo = tuple[datetime, datetime]  # [inicio, fin), igual que el tstzrange de Postgres
 
 
+# Cuánto antes se recuerda una reserva al cliente. Si la reserva se hace (o se mueve) con menos antelación, cuenta
+# como recordada desde el principio: el cliente acaba de confirmarla y un recordatorio sería ruido.
+RECORDAR_ANTES = timedelta(hours=24)
+
+
 @dataclass(frozen=True)
 class Reserva:
     """Una reserva ya hecha, tal como la usa el resto del programa."""

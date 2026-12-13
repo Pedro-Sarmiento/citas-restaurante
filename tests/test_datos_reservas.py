@@ -85,3 +85,43 @@ def test_mover_y_borrar(en_bd):
         assert await reservas.de_cliente(conn, 222) == []
 
     en_bd(prueba)
+
+
+def test_por_recordar(en_bd):
+    async def prueba(conn):
+        # now() es la hora de inicio de la transacción del test, la misma en todas las consultas.
+        ahora = (await (await conn.execute("select now() as t")).fetchone())["t"].astimezone(TZ)
+        terraza = Opcion((12,), 2, "terraza")
+        lejos = await reservas.crear(conn, 111, "Ana", 2, MESA_1, ahora + timedelta(hours=30), DUR)
+        await reservas.crear(conn, 222, "Luis", 2, terraza, ahora + timedelta(hours=2), DUR)  # nace recordada
+        await reservas.crear(conn, None, "Web", 2, terraza, ahora + timedelta(hours=30), DUR, email="a@b.es")
+
+        def ids(lista):
+            return [r.id for r in lista]
+
+        assert ids(await reservas.por_recordar(conn)) == []  # la de 30 h aún no toca
+        [r] = await reservas.por_recordar(conn, antes=timedelta(hours=48))  # ni Luis (<24 h) ni la web
+        assert r.id == lejos
+
+        await reservas.marcar_recordada(conn, r)
+        assert ids(await reservas.por_recordar(conn, antes=timedelta(hours=48))) == []
+
+        # Moverla a otro día la deja otra vez por recordar; moverla a dentro de 24 h, no.
+        await reservas.mover(conn, lejos, MESA_1, ahora + timedelta(hours=40), DUR)
+        assert ids(await reservas.por_recordar(conn, antes=timedelta(hours=48))) == [lejos]
+        await reservas.mover(conn, lejos, MESA_1, ahora + timedelta(hours=5), DUR)
+        assert ids(await reservas.por_recordar(conn, antes=timedelta(hours=48))) == []
+
+    en_bd(prueba)
+
+
+def test_marcar_recordada_no_marca_si_se_ha_movido(en_bd):
+    async def prueba(conn):
+        ahora = (await (await conn.execute("select now() as t")).fetchone())["t"].astimezone(TZ)
+        rid = await reservas.crear(conn, 111, "Ana", 2, MESA_1, ahora + timedelta(hours=30), DUR)
+        [vieja] = await reservas.por_recordar(conn, antes=timedelta(hours=48))
+        await reservas.mover(conn, rid, MESA_1, ahora + timedelta(hours=40), DUR)  # se mueve mientras se envía
+        await reservas.marcar_recordada(conn, vieja)
+        assert [r.id for r in await reservas.por_recordar(conn, antes=timedelta(hours=48))] == [rid]
+
+    en_bd(prueba)
