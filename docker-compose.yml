@@ -1,0 +1,13 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: citas
+      POSTGRES_PASSWORD: citas
+      POSTGRES_DB: citas
+    ports: ["5433:5432"]
+    volumes:
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

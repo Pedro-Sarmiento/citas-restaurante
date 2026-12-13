@@ -1,0 +1,67 @@
+"""Qué mesa, o qué mesas juntas, se asigna a una reserva.
+
+Lógica pura, como horario.py: quien la usa le pasa las opciones de mesa y lo que ya está ocupado.
+"""
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Literal
+
+from citas.dominio.horario import Dia, inicios
+
+Zona = Literal["interior", "terraza"]
+Periodo = tuple[datetime, datetime]  # [inicio, fin), igual que el tstzrange de Postgres
+
+
+@dataclass(frozen=True)
+class Opcion:
+    """Una mesa suelta o una combinación de mesas que se pueden juntar."""
+
+    mesas: tuple[int, ...]
+    plazas: int
+    zona: Zona
+
+
+def mesas_para(
+    inicio: datetime,
+    comensales: int,
+    duracion: timedelta,
+    opciones: list[Opcion],
+    ocupadas: dict[int, list[Periodo]],
+    zona: Zona | None = None,
+) -> Opcion | None:
+    """La opción libre que mejor encaja, o None si no hay ninguna.
+
+    Orden de preferencia:
+      1. la que deja menos plazas vacías (para 4, una mesa de 4 antes que una de 6);
+      2. a igualdad, la de menos mesas (no juntar mesas si una sola basta).
+    ocupadas: {mesa_id: [periodos ya reservados]}. zona: None = al cliente le da igual.
+    """
+    fin = inicio + duracion
+
+    def libre(mesa_id: int) -> bool:
+        return all(fin <= ini or inicio >= f for ini, f in ocupadas.get(mesa_id, []))
+
+    # ponytail: elige lo mejor para esta reserva, sin mirar el resto de la noche. Juntar dos mesas de 2 para
+    # 4 personas puede dejar sin sitio a dos parejas que lleguen después; optimizar eso requiere prever la demanda.
+    for o in sorted(opciones, key=lambda o: (o.plazas, len(o.mesas), o.mesas)):
+        if o.plazas >= comensales and (zona is None or o.zona == zona) and all(libre(m) for m in o.mesas):
+            return o
+    return None
+
+
+def huecos(
+    fecha: date,
+    comensales: int,
+    dia: Dia,
+    opciones: list[Opcion],
+    ocupadas: dict[int, list[Periodo]],
+    ahora: datetime,
+    zona: Zona | None = None,
+) -> list[datetime]:
+    """Horas de ese día en las que hay sitio para ese número de comensales."""
+    return [
+        t
+        for t in inicios(fecha, dia, ahora)
+        if mesas_para(t, comensales, dia.duracion, opciones, ocupadas, zona) is not None
+    ]
