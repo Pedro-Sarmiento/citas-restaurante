@@ -20,6 +20,7 @@ from citas.dominio.mesas import Zona, huecos, mesas_para
 
 SI_AL_RESERVAR = frozenset({"reserva", "reservala", "reservamela"})
 SI_AL_CANCELAR = frozenset({"cancela", "cancelala", "cancelamela", "anula", "anulala", "borrala"})
+SI_AL_MODIFICAR = frozenset({"cambiala", "cambia", "cambiamela", "modificala", "muevela"})
 
 
 def resumir(horas: list[datetime]) -> str:
@@ -148,4 +149,61 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
             cancelada, _event_id = await reservas.cancelar(conn, reserva_id, chat_id)  # event_id: paso de Calendar
         return f"Reserva #{reserva_id} cancelada." if cancelada else "No se ha podido cancelar: ya no existe."
 
-    return [buscar_huecos, mis_reservas, reservar, cancelar_reserva]
+    @tool
+    async def modificar_reserva(
+        reserva_id: int,
+        config: RunnableConfig,
+        fecha_hora: str | None = None,
+        comensales: int | None = None,
+        zona: Zona | None = None,
+    ) -> str:
+        """Cambia día/hora, personas o zona de una reserva del cliente (#). Lo que no se pase se queda igual.
+        Pide confirmación antes de guardar.
+
+        fecha_hora: AAAA-MM-DDTHH:MM en hora de Madrid. zona: "interior" o "terraza".
+        """
+        chat_id = config["configurable"]["chat_id"]
+        try:
+            nuevo_inicio = datetime.fromisoformat(fecha_hora).replace(tzinfo=TZ) if fecha_hora else None
+        except ValueError:
+            return "Fecha y hora no válidas: usa el formato AAAA-MM-DDTHH:MM."
+
+        # Solo lecturas antes de interrupt(), como en reservar.
+        async with pool.connection() as conn:
+            suya = [r for r in await reservas.de_cliente(conn, chat_id) if r.id == reserva_id]
+            if not suya:
+                return f"No hay ninguna reserva #{reserva_id} pendiente de este cliente. Usa mis_reservas."
+            r = suya[0]
+            inicio, personas = nuevo_inicio or r.inicio, comensales or r.comensales
+            dia = await horario(conn, inicio.date())
+            opciones = await reservas.opciones(conn)
+            ocupadas = await reservas.ocupadas(conn, *_rango_del_dia(inicio.date()))
+        # Las mesas de la propia reserva no cuentan como ocupadas: puede quedarse en ellas.
+        for m in r.mesas:
+            ocupadas[m] = [p for p in ocupadas.get(m, []) if p != (r.inicio, r.fin)]
+
+        if inicio not in inicios(inicio.date(), dia, datetime.now(TZ)):
+            return f"No se puede {cuando(inicio)}: fuera de horario o ya pasado. Usa buscar_huecos."
+        # Si no pide zona, se intenta mantener la que tenía y si no, cualquiera.
+        opcion = mesas_para(inicio, personas, dia.duracion, opciones, ocupadas, zona or r.zona)
+        if opcion is None and zona is None:
+            opcion = mesas_para(inicio, personas, dia.duracion, opciones, ocupadas)
+        if opcion is None:
+            return f"No hay mesa para {personas} {cuando(inicio)}" + (f" en {zona}." if zona else ".")
+
+        respuesta = interrupt(
+            f"¿Cambio tu reserva #{r.id} ({r.comensales} {cuando(r.inicio)}) a {personas} {cuando(inicio)}"
+            + (f", en {opcion.zona}" if opcion.zona != r.zona or zona else "")
+            + "? Responde sí o no."
+        )
+        if not es_si(respuesta, SI_AL_MODIFICAR):
+            return f"El cliente no ha confirmado. Ha respondido: «{respuesta}». La reserva sigue como estaba."
+
+        try:
+            async with pool.connection() as conn:
+                await reservas.mover(conn, r.id, opcion, inicio, dia.duracion, personas)
+        except MesaOcupada:
+            return "Justo se acaba de ocupar esa mesa. Ofrece otra hora con buscar_huecos."
+        return f"Reserva #{r.id} cambiada: {personas} personas {cuando(inicio)}, {opcion.zona}."
+
+    return [buscar_huecos, mis_reservas, reservar, cancelar_reserva, modificar_reserva]

@@ -65,3 +65,23 @@ def test_de_cliente_y_cancelar(en_bd):
         assert await reservas.ocupadas(conn, h("00:00"), h("23:59")) == {}  # las mesas quedan libres
 
     en_bd(prueba)
+
+
+def test_mover_y_borrar(en_bd):
+    async def prueba(conn):
+        rid = await reservas.crear(conn, 111, "Ana", 2, MESA_1, h("21:00"), DUR)
+        otra = await reservas.crear(conn, 222, "Luis", 4, JUNTAS, h("13:00"), DUR)
+
+        with pytest.raises(MesaOcupada):  # la 1 está ocupada por Luis a las 13:00
+            await reservas.mover(conn, rid, MESA_1, h("13:30"), DUR)
+        [r] = await reservas.de_cliente(conn, 111)
+        assert (r.inicio, r.mesas) == (h("21:00"), (1,))  # el intento fallido no ha tocado nada
+
+        await reservas.mover(conn, rid, JUNTAS, h("20:00"), timedelta(hours=2), comensales=4)
+        [r] = await reservas.de_cliente(conn, 111)
+        assert (r.inicio, r.fin, r.mesas, r.comensales) == (h("20:00"), h("22:00"), (1, 2), 4)
+
+        assert await reservas.borrar(conn, otra) is None  # sin evento de Calendar todavía
+        assert await reservas.de_cliente(conn, 222) == []
+
+    en_bd(prueba)

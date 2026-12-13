@@ -1,7 +1,7 @@
 # Arquitectura
 
-Bot de reservas de un restaurante por Telegram. Los clientes reservan y cancelan hablando con un agente; el jefe
-configura el horario del mes por audio.
+Bot de reservas de un restaurante por Telegram. Los clientes reservan, cambian y cancelan hablando con un agente; el jefe
+configura el horario hablando con otro (por texto; audio pendiente).
 
 ## Capas
 
@@ -11,7 +11,7 @@ src/citas/
 ├── main.py          arranque: junta las piezas (`uv run citas`)
 ├── dominio/         reglas del restaurante, Python puro
 ├── datos/           SQL a mano, la única capa que habla con Postgres
-├── agentes/         LangGraph: grafos, herramientas, prompts
+├── agentes/         LangGraph: grafo común (grafo.py), un agente por rol (clientes, jefe), sus herramientas y prompts
 ├── integraciones/   Google Calendar (MCP), transcripción       (pendiente)
 └── telegram/        el canal: recibe mensajes, /boss del jefe, envía cada mensaje a su agente
 ```
@@ -48,6 +48,9 @@ Dónde va cada cambio: una regla del negocio va en `dominio`, una consulta en `d
 | Horario: cambio del día > plantilla del mes > defecto | El jefe configura meses y excepciones sin tocar código. La prioridad se resuelve en un solo sitio (`dominio.horario.horario_del_dia`). |
 | `Dia` (completo) y `Cambio` (parcial) como clases separadas | Lo que llega a calcular huecos siempre está completo; el `None` de "no cambia" solo existe en `Cambio`. |
 | Dos agentes, clientes y admin, elegidos por `user_id` | Quién es admin lo decide el código, nunca el LLM. |
+| Un solo grafo (`agentes/grafo.py`) para los dos agentes | Solo cambian las herramientas y el prompt. Cada uno tiene su hilo: `cliente-{chat_id}` y `jefe-{chat_id}`. |
+| Si un cambio de horario deja reservas fuera, se recolocan solas en el hueco más cercano | Primero el mismo día, a la hora más próxima; si no, los días siguientes, hasta 7. Sin sitio, se cancela. El jefe ve el plan antes de confirmar, todo va en una transacción y se avisa a cada cliente después del commit (`dominio/recolocar.py`). |
+| El aviso al cliente se apunta en su conversación (`anotar`) | Si responde "me viene mal", su agente sabe de qué reserva habla y usa `modificar_reserva`. |
 | Confirmación con `interrupt()` de LangGraph antes de escribir | Nada se reserva, cancela o cambia de horario sin un "sí" explícito. |
 | Memoria de conversación en Postgres (checkpointer de LangGraph), por `chat_id` | Entiende "el martes" porque recuerda de qué se estaba hablando. |
 | Google Calendar como espejo, no como fuente de verdad | La verdad está en Postgres; si Calendar falla, la reserva se deshace. |

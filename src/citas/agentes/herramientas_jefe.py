@@ -1,10 +1,12 @@
 """Las herramientas del agente del jefe: ver y cambiar el horario, y ver las reservas.
 
 Igual que las de clientes: devuelven texto para el LLM y todo lo que escribe pide confirmación con interrupt().
-Antes de confirmar se avisa de las reservas ya hechas que quedarían fuera del horario nuevo. No se cancelan solas:
-lo decide el jefe.
+Si un cambio deja reservas fuera de horario, se recolocan en el hueco más cercano (o se cancelan si no hay sitio
+en una semana) en la misma transacción que el cambio, y después se avisa a cada cliente.
 """
 
+import logging
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, time, timedelta
 
 from langchain_core.tools import BaseTool, tool
@@ -16,8 +18,13 @@ from pydantic import BaseModel, Field
 from citas.agentes.comun import DIAS, MESES, cuando, es_si
 from citas.datos import horario as horario_bd
 from citas.datos import reservas
-from citas.datos.reservas import Reserva
+from citas.datos.reservas import MesaOcupada
 from citas.dominio.horario import DEFECTO, TZ, Cambio, Dia, Turno, cabe, horario_del_dia
+from citas.dominio.recolocar import DIAS_MAXIMOS, Movimiento, recolocar
+
+log = logging.getLogger(__name__)
+
+Avisar = Callable[[int, str], Awaitable[None]]  # (chat_id, texto): manda un mensaje a un cliente
 
 SI_AL_GUARDAR = frozenset({"guarda", "guardalo", "aplica", "aplicalo", "cambialo", "cambia", "hazlo"})
 
@@ -56,13 +63,37 @@ def describir_cambio(cambio: Cambio) -> str:
     return ", ".join(partes)
 
 
-def _aviso(afectadas: list[Reserva]) -> str:
-    if not afectadas:
+def _plan(movimientos: list[Movimiento]) -> str:
+    """Lo que se hará con las reservas afectadas, para que el jefe lo vea antes de confirmar."""
+    if not movimientos:
         return ""
-    lineas = "\n".join(f"  · #{r.id} {r.nombre}, {r.comensales} pers., {cuando(r.inicio)}" for r in afectadas)
+    lineas = []
+    for m in movimientos:
+        r = m.reserva
+        antes = f"#{r.id} {r.nombre}, {r.comensales} pers., {cuando(r.inicio)}"
+        if m.opcion:
+            lineas.append(f"  · {antes} → {cuando(m.inicio)} ({m.opcion.zona})")
+        else:
+            lineas.append(f"  · {antes} → sin sitio en {DIAS_MAXIMOS} días: se cancela")
     return (
-        f"\nOjo: {len(afectadas)} reserva(s) ya hecha(s) quedarían fuera del horario nuevo:\n{lineas}\n"
-        "No se cancelan solas; habría que avisar a esos clientes."
+        f"\n{len(movimientos)} reserva(s) quedan fuera del horario nuevo. Se moverán así y se avisará a cada cliente:\n"
+        + "\n".join(lineas)
+    )
+
+
+def mensaje_cliente(m: Movimiento) -> str:
+    r = m.reserva
+    if m.opcion is None:
+        return (
+            f"Hola, {r.nombre}. Lo sentimos mucho: por un cambio de horario del restaurante no podemos mantener tu "
+            f"reserva para {r.comensales} personas {cuando(r.inicio)}, y no hemos encontrado un hueco cercano. "
+            "Si quieres, dime otro día y te busco mesa."
+        )
+    zona = f", en {m.opcion.zona}" if m.opcion.zona != r.zona else ""
+    return (
+        f"Hola, {r.nombre}. Por un cambio de horario del restaurante hemos tenido que modificar tu reserva para "
+        f"{r.comensales} personas {cuando(r.inicio)}: ahora es {cuando(m.inicio)}{zona}. "
+        "Si te viene mal, dímelo y la cambiamos o la cancelamos."
     )
 
 
@@ -86,25 +117,54 @@ def _turnos(pares: list[tuple[str, str]]) -> tuple[Turno, ...]:
     return out
 
 
-def _inicio_del_dia(mes: date) -> datetime:
-    return datetime.combine(mes, time(0), TZ)
-
-
-async def _afectadas(
+async def _horarios(
     conn: AsyncConnection,
     desde: date,
     hasta: date,
-    plantilla: dict[int, Dia] | None,
-    cambios: dict[date, Cambio],
-) -> list[Reserva]:
-    """Reservas futuras entre desde y hasta (incluidos) que no cabrían con esa plantilla y esos cambios."""
-    inicio = max(datetime.combine(desde, time(0), TZ), datetime.now(TZ))
-    fin = datetime.combine(hasta + timedelta(days=1), time(0), TZ)
-    return [
-        r
-        for r in await reservas.entre(conn, inicio, fin)
-        if not cabe(r.inicio.date(), horario_del_dia(r.inicio.date(), plantilla, cambios.get(r.inicio.date())), r.inicio, r.fin)
+    plantillas: dict[date, dict[int, Dia] | None] | None = None,
+    cambios: dict[date, Cambio | None] | None = None,
+) -> dict[date, Dia]:
+    """El horario de cada día entre desde y hasta, como quedaría con esas plantillas y cambios nuevos.
+
+    plantillas: {mes: plantilla nueva}. cambios: {fecha: cambio nuevo, o None si se quita}. Lo que no se pase se lee
+    de la BD (el periodo puede pasar al mes siguiente, que tiene su propia plantilla).
+    """
+    meses = dict(plantillas or {})
+    todos = {f: c for f, (c, _) in (await horario_bd.cambios(conn, desde, hasta)).items()} | (cambios or {})
+    out, f = {}, desde
+    while f <= hasta:
+        mes = f.replace(day=1)
+        if mes not in meses:
+            meses[mes] = await horario_bd.plantilla(conn, mes)
+        out[f] = horario_del_dia(f, meses[mes], todos.get(f))
+        f += timedelta(days=1)
+    return out
+
+
+async def _planificar(
+    conn: AsyncConnection,
+    desde: date,
+    hasta: date,
+    plantillas: dict[date, dict[int, Dia] | None] | None = None,
+    cambios: dict[date, Cambio | None] | None = None,
+) -> list[Movimiento]:
+    """Qué reservas futuras entre desde y hasta quedarían fuera con el horario nuevo, y dónde moverlas."""
+    dias = await _horarios(conn, desde, hasta + timedelta(days=DIAS_MAXIMOS), plantillas, cambios)
+    ahora = datetime.now(TZ)
+    inicio, fin = max(_inicio_del_dia(desde), ahora), _inicio_del_dia(hasta + timedelta(days=1))
+    afectadas = [
+        r for r in await reservas.entre(conn, inicio, fin)
+        if not cabe(r.inicio.date(), dias[r.inicio.date()], r.inicio, r.fin)
     ]
+    if not afectadas:
+        return []
+    opciones = await reservas.opciones(conn)
+    ocupadas = await reservas.ocupadas(conn, _inicio_del_dia(desde), _inicio_del_dia(hasta + timedelta(days=DIAS_MAXIMOS + 2)))
+    return recolocar(afectadas, dias, opciones, ocupadas, ahora)
+
+
+def _inicio_del_dia(f: date) -> datetime:
+    return datetime.combine(f, time(0), TZ)
 
 
 def _confirmar(pregunta: str) -> str | None:
@@ -113,8 +173,37 @@ def _confirmar(pregunta: str) -> str | None:
     return None if es_si(respuesta, SI_AL_GUARDAR) else respuesta
 
 
-def crear_herramientas_jefe(pool: AsyncConnectionPool) -> list[BaseTool]:
-    """Crea las herramientas del jefe con acceso a la BD (pool llega desde main.py)."""
+def crear_herramientas_jefe(pool: AsyncConnectionPool, avisar: Avisar) -> list[BaseTool]:
+    """Crea las herramientas del jefe. pool y avisar llegan desde main.py."""
+
+    async def aplicar(guardar: Callable[[AsyncConnection], Awaitable[None]], movimientos: list[Movimiento]) -> str | None:
+        """Guarda el cambio de horario y mueve/cancela las reservas afectadas, todo o nada. Luego avisa a los clientes.
+
+        Devuelve un texto de error para el LLM si no se ha podido, o None si todo ha ido bien.
+        """
+        try:
+            async with pool.connection() as conn, conn.transaction():
+                await guardar(conn)
+                for m in movimientos:
+                    if m.opcion:
+                        await reservas.mover(conn, m.reserva.id, m.opcion, m.inicio, m.duracion)
+                    else:
+                        await reservas.borrar(conn, m.reserva.id)
+        except MesaOcupada:
+            # ponytail: alguien ha reservado mientras el jefe confirmaba; se deshace todo y se le pide repetir.
+            return "Mientras confirmabas ha entrado una reserva nueva y el plan ya no vale. No se ha guardado nada: vuelve a pedírmelo."
+        for m in movimientos:  # después del commit: solo se avisa de lo que de verdad ha cambiado
+            try:
+                await avisar(m.reserva.chat_id, mensaje_cliente(m))
+            except Exception:
+                log.exception("No se pudo avisar al cliente de la reserva #%s", m.reserva.id)
+        return None
+
+    def hecho(texto: str, movimientos: list[Movimiento]) -> str:
+        if not movimientos:
+            return texto
+        movidas = sum(1 for m in movimientos if m.opcion)
+        return f"{texto} Recolocadas {movidas} reserva(s) y canceladas {len(movimientos) - movidas}; clientes avisados."
 
     @tool
     async def ver_horario(mes: str) -> str:
@@ -159,8 +248,7 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool) -> list[BaseTool]:
             for d, dn in nuevos.items():
                 duracion = timedelta(minutes=dn.duracion_min) if dn.duracion_min else base[d].duracion
                 nueva[d] = Dia(turnos[d], duracion)
-            cambios = {f: c for f, (c, _) in (await horario_bd.cambios(conn, m, _ultimo_dia(m))).items()}
-            afectadas = await _afectadas(conn, m, _ultimo_dia(m), nueva, cambios)
+            movimientos = await _planificar(conn, m, _ultimo_dia(m), plantillas={m: nueva})
 
         resumen = "\n".join(
             f"- {DIAS[d]}: {describir_dia(base[d])} → {describir_dia(nueva[d])}"
@@ -168,13 +256,12 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool) -> list[BaseTool]:
         )
         if not resumen:
             return "No cambia nada respecto a lo que ya hay."
-        no = _confirmar(f"Horario de {MESES[m.month - 1]} {m.year}:\n{resumen}{_aviso(afectadas)}")
+        no = _confirmar(f"Horario de {MESES[m.month - 1]} {m.year}:\n{resumen}{_plan(movimientos)}")
         if no is not None:
             return f"El jefe no ha confirmado. Ha respondido: «{no}». No se ha guardado nada."
 
-        async with pool.connection() as conn:
-            await horario_bd.guardar_plantilla(conn, m, nueva)
-        return f"Guardado el horario de {MESES[m.month - 1]} {m.year}."
+        error = await aplicar(lambda conn: horario_bd.guardar_plantilla(conn, m, nueva), movimientos)
+        return error or hecho(f"Guardado el horario de {MESES[m.month - 1]} {m.year}.", movimientos)
 
     @tool
     async def cambiar_dia(
@@ -207,20 +294,19 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool) -> list[BaseTool]:
         async with pool.connection() as conn:
             plantilla = await horario_bd.plantilla(conn, f.replace(day=1))
             antes = await horario_bd.horario(conn, f)
-            afectadas = await _afectadas(conn, f, f, plantilla, {f: cambio})
+            movimientos = await _planificar(conn, f, f, cambios={f: cambio})
         despues = horario_del_dia(f, plantilla, cambio)
 
         no = _confirmar(
             f"{DIAS[f.weekday()].capitalize()} {f:%d/%m}: {describir_dia(antes)} → {describir_dia(despues)}"
             + (f" ({motivo})" if motivo else "")
-            + _aviso(afectadas)
+            + _plan(movimientos)
         )
         if no is not None:
             return f"El jefe no ha confirmado. Ha respondido: «{no}». No se ha guardado nada."
 
-        async with pool.connection() as conn:
-            await horario_bd.guardar_cambio(conn, f, cambio, motivo)
-        return f"Guardado el cambio del {DIAS[f.weekday()]} {f:%d/%m}."
+        error = await aplicar(lambda conn: horario_bd.guardar_cambio(conn, f, cambio, motivo), movimientos)
+        return error or hecho(f"Guardado el cambio del {DIAS[f.weekday()]} {f:%d/%m}.", movimientos)
 
     @tool
     async def quitar_cambio(fecha: str) -> str:
@@ -234,19 +320,18 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool) -> list[BaseTool]:
                 return f"El {DIAS[f.weekday()]} {f:%d/%m} no tiene ningún cambio."
             plantilla = await horario_bd.plantilla(conn, f.replace(day=1))
             antes = await horario_bd.horario(conn, f)
-            afectadas = await _afectadas(conn, f, f, plantilla, {})
+            movimientos = await _planificar(conn, f, f, cambios={f: None})
         despues = horario_del_dia(f, plantilla, None)
 
         no = _confirmar(
             f"{DIAS[f.weekday()].capitalize()} {f:%d/%m} vuelve al horario del mes: "
-            f"{describir_dia(antes)} → {describir_dia(despues)}" + _aviso(afectadas)
+            f"{describir_dia(antes)} → {describir_dia(despues)}" + _plan(movimientos)
         )
         if no is not None:
             return f"El jefe no ha confirmado. Ha respondido: «{no}». No se ha cambiado nada."
 
-        async with pool.connection() as conn:
-            await horario_bd.borrar_cambio(conn, f)
-        return f"El {DIAS[f.weekday()]} {f:%d/%m} vuelve al horario del mes."
+        error = await aplicar(lambda conn: horario_bd.borrar_cambio(conn, f), movimientos)
+        return error or hecho(f"El {DIAS[f.weekday()]} {f:%d/%m} vuelve al horario del mes.", movimientos)
 
     @tool
     async def reservas_del_dia(fecha: str) -> str:

@@ -4,7 +4,6 @@ Las funciones reciben la conexión y no hacen commit por su cuenta: así quien l
 operaciones en una misma transacción (p. ej. guardar la reserva y crear el evento de Calendar, o nada).
 """
 
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from psycopg import AsyncConnection
@@ -12,23 +11,11 @@ from psycopg.errors import ExclusionViolation
 from psycopg.types.range import Range
 
 from citas.dominio.horario import TZ
-from citas.dominio.mesas import Opcion, Periodo, Zona
+from citas.dominio.mesas import Opcion, Periodo, Reserva
 
 
 class MesaOcupada(Exception):
     """Otra reserva ha cogido alguna de esas mesas entre que miramos y guardamos."""
-
-
-@dataclass(frozen=True)
-class Reserva:
-    id: int
-    nombre: str
-    comensales: int
-    inicio: datetime  # en hora de Madrid
-    fin: datetime
-    mesas: tuple[int, ...]
-    zona: Zona
-    notas: str
 
 
 async def opciones(conn: AsyncConnection) -> list[Opcion]:
@@ -90,6 +77,44 @@ async def crear(
     return reserva_id
 
 
+async def mover(
+    conn: AsyncConnection,
+    reserva_id: int,
+    opcion: Opcion,
+    inicio: datetime,
+    duracion: timedelta,
+    comensales: int | None = None,
+) -> None:
+    """Cambia la hora y las mesas de una reserva (y los comensales, si se pasan). Lanza MesaOcupada.
+
+    Se usa al recolocar por un cambio de horario y cuando el cliente modifica su reserva. Es una sola transacción:
+    la reserva nunca se queda sin mesa ni con dos.
+    """
+    periodo = Range(inicio, inicio + duracion, "[)")
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                "update reservas set periodo = %s, comensales = coalesce(%s, comensales), recordada = false"
+                " where id = %s",
+                (periodo, comensales, reserva_id),
+            )
+            await conn.execute("delete from reserva_mesas where reserva_id = %s", (reserva_id,))
+            for mesa_id in opcion.mesas:
+                await conn.execute(
+                    "insert into reserva_mesas (reserva_id, mesa_id, periodo) values (%s, %s, %s)",
+                    (reserva_id, mesa_id, periodo),
+                )
+    except ExclusionViolation as e:
+        raise MesaOcupada from e
+
+
+async def borrar(conn: AsyncConnection, reserva_id: int) -> str | None:
+    """Cancela una reserva sea de quien sea (lo hace el sistema, no un cliente). Devuelve su event_id."""
+    cur = await conn.execute("delete from reservas where id = %s returning event_id", (reserva_id,))
+    fila = await cur.fetchone()
+    return fila and fila["event_id"]
+
+
 async def guardar_event_id(conn: AsyncConnection, reserva_id: int, event_id: str) -> None:
     await conn.execute("update reservas set event_id = %s where id = %s", (event_id, reserva_id))
 
@@ -98,7 +123,7 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     """Reservas con sus mesas y zona, filtradas por un trozo de where (siempre con parámetros %s)."""
     cur = await conn.execute(
         f"""
-        select r.id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas,
+        select r.id, r.chat_id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas,
                array_agg(rm.mesa_id order by rm.mesa_id) as mesas, min(m.zona) as zona
         from reservas r
         join reserva_mesas rm on rm.reserva_id = r.id
@@ -111,7 +136,7 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     )
     return [
         Reserva(
-            f["id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), f["fin"].astimezone(TZ),
+            f["id"], f["chat_id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), f["fin"].astimezone(TZ),
             tuple(f["mesas"]), f["zona"], f["notas"],
         )
         for f in await cur.fetchall()

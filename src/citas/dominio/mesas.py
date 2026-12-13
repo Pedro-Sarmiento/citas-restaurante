@@ -14,6 +14,21 @@ Periodo = tuple[datetime, datetime]  # [inicio, fin), igual que el tstzrange de 
 
 
 @dataclass(frozen=True)
+class Reserva:
+    """Una reserva ya hecha, tal como la usa el resto del programa."""
+
+    id: int
+    chat_id: int  # de quién es: para avisarle si hay que moverla
+    nombre: str
+    comensales: int
+    inicio: datetime  # en hora de Madrid
+    fin: datetime
+    mesas: tuple[int, ...]
+    zona: Zona
+    notas: str
+
+
+@dataclass(frozen=True)
 class Opcion:
     """Una mesa suelta o una combinación de mesas que se pueden juntar."""
 

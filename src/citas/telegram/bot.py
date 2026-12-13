@@ -9,6 +9,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import timedelta
 
 from psycopg_pool import AsyncConnectionPool
 from telegram import Update
@@ -17,6 +18,7 @@ from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from citas import config
+from citas.agentes.grafo import CADUCIDAD_CONFIRMACION
 from citas.datos import admins
 
 log = logging.getLogger(__name__)
@@ -31,11 +33,13 @@ class Servicios:
     pool: AsyncConnectionPool
     cliente: Responder  # agente de clientes
     jefe: Responder  # agente de administración
+    pendiente: Callable[[int], Awaitable[str | None]]  # confirmación del cliente que espera respuesta
 
 
 BIENVENIDA = "¡Hola! Soy el asistente de reservas del restaurante. Puedo informarte, reservar o cancelar. ¿Qué necesitas?"
 _MAX_FALLOS = 5
 _VENTANA_FALLOS = 3600  # segundos
+RECORDATORIO = timedelta(minutes=10)  # sin respuesta a "¿Confirmo...?", se le recuerda una vez
 
 
 async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -99,6 +103,17 @@ async def _no_texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+async def _recordar(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Salta RECORDATORIO después de un "¿Confirmo...?". Solo avisa si esa misma pregunta sigue sin contestar."""
+    job, servicios = context.job, context.bot_data["servicios"]
+    if await servicios.pendiente(job.chat_id) != job.data:
+        return
+    minutos = int((CADUCIDAD_CONFIRMACION - RECORDATORIO).total_seconds() // 60)
+    await context.bot.send_message(
+        job.chat_id, f"Recuerda confirmar tu reserva en los próximos {minutos} minutos. Si no, tendrás que hacerla de nuevo."
+    )
+
+
 async def _texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = update.effective_chat.id
     servicios: Servicios = context.bot_data["servicios"]
@@ -115,8 +130,12 @@ async def _texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return await update.message.reply_text(
                 "Tu sesión de jefe ha caducado. Vuelve a hacer /boss si quieres seguir configurando."
             )
-        responder = servicios.jefe if sesion == "activa" else servicios.cliente
-        respuesta = await responder(chat_id, update.message.text)
+        es_jefe = sesion == "activa"
+        respuesta = await (servicios.jefe if es_jefe else servicios.cliente)(chat_id, update.message.text)
+        if not es_jefe and (pregunta := await servicios.pendiente(chat_id)):
+            # ponytail: el temporizador vive en memoria; si el bot se reinicia no hay recordatorio, pero la
+            # confirmación caduca igual (lo comprueba el agente al llegar el siguiente mensaje).
+            context.job_queue.run_once(_recordar, RECORDATORIO, chat_id=chat_id, data=pregunta)
     except Exception:
         log.exception("Error respondiendo al chat %s", chat_id)
         respuesta = "Perdona, he tenido un problema. ¿Me lo repites?"
