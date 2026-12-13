@@ -62,6 +62,12 @@ create table cambios (
   motivo        text not null default ''
 );
 
+-- Usuarios de Telegram que han hecho /login con el código del jefe.
+create table admins (
+  user_id  bigint primary key,
+  desde    timestamptz not null default now()
+);
+
 insert into mesas (id, plazas, zona) values
   (1, 2, 'interior'), (2, 2, 'interior'), (3, 2, 'interior'), (4, 2, 'interior'),
   (5, 4, 'interior'), (6, 4, 'interior'), (7, 4, 'interior'), (8, 4, 'interior'),

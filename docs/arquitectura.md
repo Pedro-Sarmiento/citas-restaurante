@@ -11,9 +11,9 @@ src/citas/
 ├── main.py          arranque: junta las piezas (`uv run citas`)
 ├── dominio/         reglas del restaurante, Python puro
 ├── datos/           SQL a mano, la única capa que habla con Postgres
-├── agentes/         LangGraph: grafos, herramientas, prompts    (pendiente)
+├── agentes/         LangGraph: grafos, herramientas, prompts
 ├── integraciones/   Google Calendar (MCP), transcripción       (pendiente)
-└── telegram/        el canal: recibe y responde mensajes
+└── telegram/        el canal: recibe mensajes, /boss del jefe, envía cada mensaje a su agente
 ```
 
 Una carpeta se crea cuando llega su primer código, no antes.
@@ -58,3 +58,11 @@ Dónde va cada cambio: una regla del negocio va en `dominio`, una consulta en `d
 docker compose up -d   # Postgres en el puerto 5433
 uv run pytest          # tests; los de BD se saltan si Postgres no está levantado
 ```
+
+## Ideas para más adelante
+
+- **Preferencias del cliente**: calcularlas del historial de reservas (zona, nombre, nº de personas habituales) y
+  dárselas al agente al empezar la conversación ("¿terraza como las últimas veces?"). Calculadas, no guardadas: no
+  se desactualizan. Los datos de salud (alergias) se preguntan, no se dan por hechos.
+- **Terraza cerrada por lluvia**: un tipo más de `Cambio` del jefe.
+- **Historial largo**: hoy la sesión caduca a las 24 h; si hiciera falta, recortar a los últimos N mensajes.

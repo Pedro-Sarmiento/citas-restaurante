@@ -8,7 +8,12 @@ from psycopg_pool import AsyncConnectionPool
 
 from citas import config
 from citas.agentes.clientes import crear_agente
-from citas.telegram.bot import crear_app
+from citas.telegram.bot import Servicios, crear_app
+
+
+async def _jefe_provisional(chat_id: int, texto: str) -> str:
+    # ponytail: provisional hasta el agente de administración (siguiente paso).
+    return "Modo jefe activo. Muy pronto podrás configurar aquí el horario. /logout para volver a modo cliente."
 
 
 def main() -> None:
@@ -30,7 +35,7 @@ def main() -> None:
         await pool.open()
         memoria = AsyncPostgresSaver(pool)
         await memoria.setup()  # crea las tablas checkpoint* si no existen
-        return crear_agente(pool, memoria)
+        return Servicios(pool=pool, cliente=crear_agente(pool, memoria), jefe=_jefe_provisional)
 
     app = crear_app(config.TELEGRAM_TOKEN, al_arrancar, pool.close)
     app.run_polling()  # pregunta a Telegram por mensajes nuevos; Ctrl+C para parar
