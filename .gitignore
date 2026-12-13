@@ -3,3 +3,4 @@
 __pycache__/
 gcp-oauth.keys.json
 .pytest_cache/
+evals/resultados/

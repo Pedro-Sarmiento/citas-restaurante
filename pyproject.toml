@@ -23,6 +23,7 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # para importar evals/ desde los tests
 
 [dependency-groups]
 dev = [
