@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Casa Pit, reservar mesa</title>
+  <meta name="description" content="Elige día, hora y mesa en el plano de Casa Pit y reserva en un momento.">
+  <meta name="theme-color" content="#F3EBDD">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='20' rx='3' fill='%23A8C686' stroke='%237A5C43' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Young+Serif&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/estilo.css">
+  <script type="module" src="/plano.js"></script>
+</head>
+<body>
+  <main>
+    <section class="reserva" aria-labelledby="titulo">
+      <h1 id="titulo">Casa Pit</h1>
+      <form class="mandos" id="mandos" aria-label="Cuándo y cuántos">
+        <div class="campo">
+          <label for="fecha">Día</label>
+          <input type="date" id="fecha" name="fecha" required>
+        </div>
+
+        <div class="campo">
+          <span class="etiqueta" id="personas-etq">Personas</span>
+          <div class="contador" role="group" aria-labelledby="personas-etq">
+            <button type="button" id="menos" aria-label="Una persona menos">−</button>
+            <output id="personas" aria-live="polite">2</output>
+            <button type="button" id="mas" aria-label="Una persona más">+</button>
+          </div>
+        </div>
+
+        <fieldset class="campo horas">
+          <legend>Hora</legend>
+          <div class="chips" id="horas"></div>
+        </fieldset>
+
+        <p class="telegram">¿Prefieres escribir? <a id="telegram" href="https://t.me/CasaPitBot" rel="noopener">Reservar por Telegram</a></p>
+      </form>
+      <div class="plano" id="plano" data-estado="espera">
+        <!-- plano.js dibuja aquí el SVG del salón -->
+      </div>
+      <p class="aviso" id="aviso" aria-live="polite">Elige día, hora y personas: las mesas libres se encienden.</p>
+    </section>
+
+    <section class="carta" aria-labelledby="carta-titulo">
+      <h2 id="carta-titulo">Lo que sale de la cocina</h2>
+      <ul class="platos">
+        <!-- ponytail: huecos para las fotos cenitales; se cambia cada <svg> por un <img> cuando estén -->
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="Foto pendiente: arroz de temporada"><circle cx="50" cy="50" r="46" class="borde"/><circle cx="50" cy="50" r="34" class="fondo"/></svg><span>Arroz de temporada</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="Foto pendiente: croquetas de jamón"><circle cx="50" cy="50" r="46" class="borde"/><circle cx="50" cy="50" r="34" class="fondo"/></svg><span>Croquetas de jamón</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="Foto pendiente: tomate con pistacho"><circle cx="50" cy="50" r="46" class="borde"/><circle cx="50" cy="50" r="34" class="fondo"/></svg><span>Tomate con pistacho</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="Foto pendiente: tarta de queso"><circle cx="50" cy="50" r="46" class="borde"/><circle cx="50" cy="50" r="34" class="fondo"/></svg><span>Tarta de queso</span></li>
+      </ul>
+    </section>
+  </main>
+
+  <dialog class="comanda" id="comanda" aria-labelledby="comanda-titulo">
+    <form id="form-reserva" novalidate>
+      <header>
+        <h2 id="comanda-titulo">Mesa</h2>
+        <button type="button" class="cerrar" id="cerrar" aria-label="Cerrar">×</button>
+      </header>
+      <dl class="resumen" id="resumen"></dl>
+      <label for="nombre">Nombre</label>
+      <input id="nombre" name="nombre" autocomplete="name" required maxlength="80">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" required maxlength="254">
+      <label for="notas">Notas <span class="opcional">(alergias, trona, una celebración…)</span></label>
+      <textarea id="notas" name="notas" rows="2" maxlength="300"></textarea>
+      <p class="error" id="error" role="alert"></p>
+      <button type="submit" class="principal" id="enviar">Reservar mesa</button>
+    </form>
+
+    <div class="ticket" id="ticket" hidden tabindex="-1">
+      <div class="papel">
+        <p class="ticket-casa">Casa Pit</p>
+        <p class="ticket-num" id="ticket-num"></p>
+        <dl id="ticket-datos"></dl>
+        <p class="ticket-pie">Te esperamos. Guarda el número por si necesitas cambiar algo.</p>
+      </div>
+      <button type="button" class="principal" id="hecho">Hecho</button>
+    </div>
+  </dialog>
+</body>
+</html>

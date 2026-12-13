@@ -4,7 +4,7 @@ Cada herramienta devuelve texto para el LLM, también cuando algo falla: así pu
 El chat_id llega por la config de LangGraph, no como argumento: el LLM no puede elegir de quién son las reservas.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
@@ -34,12 +34,6 @@ def resumir(horas: list[datetime]) -> str:
     return ", ".join(f"a las {a:%H:%M}" if a == b else f"de {a:%H:%M} a {b:%H:%M}" for a, b in tramos)
 
 
-def _rango_del_dia(fecha: date) -> tuple[datetime, datetime]:
-    """Desde las 00:00 hasta las 06:00 del día siguiente, para incluir turnos que pasan de medianoche."""
-    desde = datetime.combine(fecha, datetime.min.time(), TZ)
-    return desde, desde + timedelta(days=1, hours=6)
-
-
 def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
     """Crea las herramientas con acceso a la BD. pool llega desde main.py (no hay variables globales)."""
 
@@ -56,7 +50,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
         async with pool.connection() as conn:
             dia = await horario(conn, dia_fecha)
             opciones = await reservas.opciones(conn)
-            ocupadas = await reservas.ocupadas(conn, *_rango_del_dia(dia_fecha))
+            ocupadas = await reservas.ocupadas_del_dia(conn, dia_fecha)
 
         if not dia.turnos:
             return f"El {DIAS[dia_fecha.weekday()]} {dia_fecha:%d/%m} el restaurante está cerrado."
@@ -106,7 +100,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
         async with pool.connection() as conn:
             dia = await horario(conn, inicio.date())
             opciones = await reservas.opciones(conn)
-            ocupadas = await reservas.ocupadas(conn, *_rango_del_dia(inicio.date()))
+            ocupadas = await reservas.ocupadas_del_dia(conn, inicio.date())
         if inicio not in inicios(inicio.date(), dia, datetime.now(TZ)):
             return f"No se puede reservar {cuando(inicio)}: fuera de horario o ya pasado. Usa buscar_huecos."
         opcion = mesas_para(inicio, comensales, dia.duracion, opciones, ocupadas, zona)
@@ -177,7 +171,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
             inicio, personas = nuevo_inicio or r.inicio, comensales or r.comensales
             dia = await horario(conn, inicio.date())
             opciones = await reservas.opciones(conn)
-            ocupadas = await reservas.ocupadas(conn, *_rango_del_dia(inicio.date()))
+            ocupadas = await reservas.ocupadas_del_dia(conn, inicio.date())
         # Las mesas de la propia reserva no cuentan como ocupadas: puede quedarse en ellas.
         for m in r.mesas:
             ocupadas[m] = [p for p in ocupadas.get(m, []) if p != (r.inicio, r.fin)]

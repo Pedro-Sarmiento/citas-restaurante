@@ -12,10 +12,13 @@ dependencies = [
     "psycopg[binary,pool]>=3.3.10",
     "python-dotenv>=1.2.4",
     "python-telegram-bot[job-queue]>=22.8",
+    "starlette>=1.10.0",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
 citas = "citas.main:main"
+citas-web = "citas.web.app:main"
 
 [build-system]
 requires = ["hatchling"]

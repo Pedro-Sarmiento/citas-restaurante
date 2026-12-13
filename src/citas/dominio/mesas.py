@@ -18,7 +18,7 @@ class Reserva:
     """Una reserva ya hecha, tal como la usa el resto del programa."""
 
     id: int
-    chat_id: int  # de quién es: para avisarle si hay que moverla
+    chat_id: int | None  # de quién es, si reservó por Telegram: para avisarle si hay que moverla
     nombre: str
     comensales: int
     inicio: datetime  # en hora de Madrid
@@ -26,6 +26,7 @@ class Reserva:
     mesas: tuple[int, ...]
     zona: Zona
     notas: str
+    email: str | None = None  # si reservó por la web
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,34 @@ def mesas_para(
         if o.plazas >= comensales and (zona is None or o.zona == zona) and all(libre(m) for m in o.mesas):
             return o
     return None
+
+
+def elegibles(
+    inicio: datetime,
+    comensales: int,
+    duracion: timedelta,
+    opciones: list[Opcion],
+    ocupadas: dict[int, list[Periodo]],
+    zona: Zona | None = None,
+) -> list[Opcion]:
+    """Las opciones libres que el cliente puede elegir él mismo (en el plano de la web), en el orden de mesas_para.
+
+    Caben y no desperdician: como mucho del tamaño libre siguiente al justo. Para 2 personas, mesas de 2 o de 4,
+    nunca la de 8. La primera es siempre la que elegiría mesas_para, así que web y bot no se contradicen.
+    """
+    fin = inicio + duracion
+    libres = sorted(
+        (
+            o
+            for o in opciones
+            if o.plazas >= comensales
+            and (zona is None or o.zona == zona)
+            and all(fin <= ini or inicio >= f for m in o.mesas for ini, f in ocupadas.get(m, []))
+        ),
+        key=lambda o: (o.plazas, len(o.mesas), o.mesas),
+    )
+    tamanos = sorted({o.plazas for o in libres})
+    return [o for o in libres if o.plazas <= tamanos[min(1, len(tamanos) - 1)]] if libres else []
 
 
 def huecos(

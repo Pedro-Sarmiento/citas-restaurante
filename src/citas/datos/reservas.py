@@ -4,7 +4,7 @@ Las funciones reciben la conexión y no hacen commit por su cuenta: así quien l
 operaciones en una misma transacción (p. ej. guardar la reserva y crear el evento de Calendar, o nada).
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from psycopg import AsyncConnection
 from psycopg.errors import ExclusionViolation
@@ -45,26 +45,36 @@ async def ocupadas(conn: AsyncConnection, desde: datetime, hasta: datetime) -> d
     return out
 
 
+async def ocupadas_del_dia(conn: AsyncConnection, fecha: date) -> dict[int, list[Periodo]]:
+    """Lo ocupado ese día, de 00:00 a las 06:00 del siguiente, para incluir turnos que pasan de medianoche."""
+    desde = datetime.combine(fecha, datetime.min.time(), TZ)
+    return await ocupadas(conn, desde, desde + timedelta(days=1, hours=6))
+
+
 async def crear(
     conn: AsyncConnection,
-    chat_id: int,
+    chat_id: int | None,
     nombre: str,
     comensales: int,
     opcion: Opcion,
     inicio: datetime,
     duracion: timedelta,
     notas: str = "",
+    email: str | None = None,
 ) -> int:
-    """Guarda la reserva y sus mesas. Devuelve el id. Lanza MesaOcupada si alguna ya no está libre."""
+    """Guarda la reserva y sus mesas. Devuelve el id. Lanza MesaOcupada si alguna ya no está libre.
+
+    chat_id si llega por Telegram, email si llega por la web (la BD exige uno de los dos).
+    """
     periodo = Range(inicio, inicio + duracion, "[)")
     try:
         # Transacción propia: la reserva y sus mesas se guardan juntas o no se guarda nada.
         # Si quien llama ya tiene una transacción abierta, esto es un savepoint dentro de ella.
         async with conn.transaction():
             cur = await conn.execute(
-                "insert into reservas (chat_id, nombre, comensales, periodo, notas)"
-                " values (%s, %s, %s, %s, %s) returning id",
-                (chat_id, nombre, comensales, periodo, notas),
+                "insert into reservas (chat_id, email, nombre, comensales, periodo, notas)"
+                " values (%s, %s, %s, %s, %s, %s) returning id",
+                (chat_id, email, nombre, comensales, periodo, notas),
             )
             reserva_id = (await cur.fetchone())["id"]
             for mesa_id in opcion.mesas:
@@ -123,7 +133,7 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     """Reservas con sus mesas y zona, filtradas por un trozo de where (siempre con parámetros %s)."""
     cur = await conn.execute(
         f"""
-        select r.id, r.chat_id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas,
+        select r.id, r.chat_id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas, r.email,
                array_agg(rm.mesa_id order by rm.mesa_id) as mesas, min(m.zona) as zona
         from reservas r
         join reserva_mesas rm on rm.reserva_id = r.id
@@ -137,7 +147,7 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     return [
         Reserva(
             f["id"], f["chat_id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), f["fin"].astimezone(TZ),
-            tuple(f["mesas"]), f["zona"], f["notas"],
+            tuple(f["mesas"]), f["zona"], f["notas"], f["email"],
         )
         for f in await cur.fetchall()
     ]

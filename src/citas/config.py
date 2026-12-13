@@ -13,3 +13,5 @@ DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://citas:citas@localhost:543
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_API_TOKEN", "")
 MODELO = os.getenv("MODEL", "claude-haiku-5-5")
 ADMIN_CODE = os.getenv("ADMIN_CODE", "")  # vacío = /boss desactivado
+TELEGRAM_BOT_USER = os.getenv("TELEGRAM_BOT_USER", "CasaPitBot")  # para el botón "Reservar por Telegram" de la web
+WEB_PORT = int(os.getenv("WEB_PORT", "8000"))

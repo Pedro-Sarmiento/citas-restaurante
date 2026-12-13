@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 
 from citas.dominio.horario import TZ, Dia
 from citas.dominio.mesas import Opcion, huecos, mesas_para
+from citas.dominio.mesas import elegibles as mesas_elegibles
 
 MARTES = date(2027, 2, 2)
 ANTES = datetime(2027, 1, 1, tzinfo=TZ)
@@ -80,3 +81,25 @@ def test_huecos():
     ]
     assert huecos(MARTES, 4, dia, solo_terraza_de_4, {}, ANTES, zona="interior") == []
     assert huecos(MARTES, 4, dia, solo_terraza_de_4, {14: ocupada("20:00", "21:30")}, ANTES) == []
+
+
+def elegibles(comensales: int, ocupadas: dict | None = None, zona=None):
+    return [o.mesas for o in mesas_elegibles(h("21:00"), comensales, DUR, OPCIONES, ocupadas or {}, zona)]
+
+
+def test_elegibles_justo_y_el_tamano_siguiente_nunca_mas():
+    # 2 personas: mesas de 2 y de 4 (sueltas o juntas), no la de 6.
+    assert elegibles(2) == [(1,), (2,), (12,), (13,), (5,), (14,), (1, 2), (12, 13)]
+
+
+def test_elegibles_empieza_por_lo_que_elegiria_el_bot():
+    for n in range(1, 7):
+        for zona in (None, "interior", "terraza"):
+            primera = elegibles(n, zona=zona)[:1]
+            assert primera == ([mesas(n, zona=zona)] if mesas(n, zona=zona) else [])
+
+
+def test_elegibles_si_lo_pequeno_esta_ocupado_sube_de_tamano():
+    todo = ocupada("20:00", "23:00")
+    llenas = {m: todo for m in (1, 2, 12, 13)}
+    assert elegibles(2, llenas) == [(5,), (14,), (9,)]

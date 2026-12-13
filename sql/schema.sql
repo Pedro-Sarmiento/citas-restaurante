@@ -22,14 +22,16 @@ create table combinacion_mesas (
 
 create table reservas (
   id          serial primary key,
-  chat_id     bigint not null,
+  chat_id     bigint,             -- quien reservó por Telegram
+  email       text,               -- quien reservó por la web
   nombre      text not null,
   comensales  int not null check (comensales > 0),
   periodo     tstzrange not null,
   notas       text not null default '',
   event_id    text,
   recordada   boolean not null default false,
-  creada      timestamptz not null default now()
+  creada      timestamptz not null default now(),
+  constraint de_alguien check (chat_id is not null or email is not null)
 );
 create index on reservas (chat_id);
 

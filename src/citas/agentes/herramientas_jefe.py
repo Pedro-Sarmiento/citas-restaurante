@@ -193,6 +193,9 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool, avisar: Avisar) -> list[B
             # ponytail: alguien ha reservado mientras el jefe confirmaba; se deshace todo y se le pide repetir.
             return "Mientras confirmabas ha entrado una reserva nueva y el plan ya no vale. No se ha guardado nada: vuelve a pedírmelo."
         for m in movimientos:  # después del commit: solo se avisa de lo que de verdad ha cambiado
+            if m.reserva.chat_id is None:
+                # ponytail: las reservas de la web no reciben aviso; llegará cuando haya envío de correo.
+                continue
             try:
                 await avisar(m.reserva.chat_id, mensaje_cliente(m))
             except Exception:
