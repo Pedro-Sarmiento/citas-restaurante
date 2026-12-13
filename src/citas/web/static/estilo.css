@@ -202,9 +202,7 @@ textarea { resize: vertical; min-height: 3.5rem; }
 .platos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem 1rem; }
 @media (min-width: 720px) { .platos { grid-template-columns: repeat(4, 1fr); } }
 .platos li { display: grid; gap: .6rem; justify-items: center; text-align: center; }
-.platos svg { width: min(100%, 11rem); }
-.platos .borde { fill: var(--tostado); }
-.platos .fondo { fill: var(--papel); stroke: var(--marron); stroke-width: .6; stroke-dasharray: 2 2.4; }
+.platos video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 1rem; background: var(--tostado); }
 .platos span { font-family: var(--serif); color: var(--marron); }
 
 /* ---------- la comanda ---------- */

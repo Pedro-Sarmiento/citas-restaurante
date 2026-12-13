@@ -368,3 +368,6 @@ function iniciar() {
 }
 
 iniciar();
+
+// Los vídeos de los platos se quedan quietos (en su primer fotograma) si se pide menos movimiento.
+if (reducido.matches) document.querySelectorAll(".platos video").forEach((v) => { v.removeAttribute("autoplay"); v.pause(); });
