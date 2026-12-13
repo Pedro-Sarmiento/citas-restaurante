@@ -6,10 +6,12 @@ Quién es jefe (/boss) lo decide este fichero con la BD (tabla admins), nunca el
 
 import hmac
 import logging
+import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 
 from psycopg_pool import AsyncConnectionPool
 from telegram import Update
@@ -34,11 +36,13 @@ class Servicios:
     cliente: Responder  # agente de clientes
     jefe: Responder  # agente de administración
     pendiente: Callable[[int], Awaitable[str | None]]  # confirmación del cliente que espera respuesta
+    transcribir: Callable[[Path], Awaitable[str]]  # audio -> texto ("" si no se entiende)
 
 
 BIENVENIDA = "¡Hola! Soy el asistente de reservas del restaurante. Puedo informarte, reservar o cancelar. ¿Qué necesitas?"
 _MAX_FALLOS = 5
 _VENTANA_FALLOS = 3600  # segundos
+_MAX_AUDIO = 120  # segundos; un audio más largo ocuparía Parakeet y haría esperar a los demás
 RECORDATORIO = timedelta(minutes=10)  # sin respuesta a "¿Confirmo...?", se le recuerda una vez
 
 
@@ -91,12 +95,6 @@ async def _logout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text("Has salido del modo administración.")
 
 
-async def _audio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    # ponytail: provisional hasta añadir la transcripción con Whisper; entonces el audio se pasará a texto
-    # y seguirá el mismo camino que _texto.
-    await update.effective_message.reply_text("Todavía no puedo escuchar audios. Por favor, escríbeme lo que necesitas.")
-
-
 async def _no_texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text(
         "Lo siento, no podemos abrir imágenes ni archivos. Por favor, escríbeme lo que necesitas."
@@ -115,6 +113,24 @@ async def _recordar(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def _texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _atender(update, context)
+
+
+async def _audio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Notas de voz y audios. Mismo camino que _texto, pero antes se pasa el audio a texto."""
+    await _atender(update, context, es_audio=True)
+
+
+async def _a_texto(update: Update, servicios: Servicios) -> str:
+    """Descarga el audio a una carpeta temporal (se borra al salir del with) y lo transcribe."""
+    archivo = await (update.message.voice or update.message.audio).get_file()
+    with tempfile.TemporaryDirectory() as carpeta:
+        ruta = Path(carpeta) / "audio"  # sin extensión: ffmpeg mira el contenido, no el nombre
+        await archivo.download_to_drive(ruta)
+        return await servicios.transcribir(ruta)
+
+
+async def _atender(update: Update, context: ContextTypes.DEFAULT_TYPE, es_audio: bool = False) -> None:
     chat_id = update.effective_chat.id
     servicios: Servicios = context.bot_data["servicios"]
 
@@ -131,7 +147,18 @@ async def _texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 "Tu sesión de jefe ha caducado. Vuelve a hacer /boss si quieres seguir configurando."
             )
         es_jefe = sesion == "activa"
-        respuesta = await (servicios.jefe if es_jefe else servicios.cliente)(chat_id, update.message.text)
+        texto = update.message.text
+        if es_audio:
+            if (update.message.voice or update.message.audio).duration > _MAX_AUDIO:
+                return await update.message.reply_text(
+                    f"El audio es muy largo. Mándame uno de menos de {_MAX_AUDIO // 60} minutos o escríbemelo."
+                )
+            texto = await _a_texto(update, servicios)
+            if not texto:
+                return await update.message.reply_text("No he entendido el audio. ¿Me lo repites?")
+            # Primero lo que ha entendido: si la transcripción falla, se ve antes de que el agente actúe.
+            await update.message.reply_text(f"He entendido: «{texto}»")
+        respuesta = await (servicios.jefe if es_jefe else servicios.cliente)(chat_id, texto)
         if not es_jefe and (pregunta := await servicios.pendiente(chat_id)):
             # ponytail: el temporizador vive en memoria; si el bot se reinicia no hay recordatorio, pero la
             # confirmación caduca igual (lo comprueba el agente al llegar el siguiente mensaje).
