@@ -21,6 +21,7 @@ from citas import config
 from citas.datos import reservas
 from citas.datos.horario import horario
 from citas.datos.reservas import MesaOcupada
+from citas.integraciones import calendario
 from citas.dominio.horario import TZ, inicios
 from citas.dominio.mesas import elegibles, huecos
 
@@ -153,6 +154,7 @@ def crear_app(conexion: Conexion, al_arrancar=None, al_parar=None) -> Starlette:
                 )
             except MesaOcupada:
                 return JSONResponse({"error": "Alguien acaba de reservar esa mesa. Elige otra."}, 409)
+        calendario.en_segundo_plano(calendario.reflejar(conexion, reserva_id))
         return JSONResponse(
             {"id": reserva_id, "inicio": inicio.isoformat(), "personas": personas, "nombre": nombre,
              "mesas": list(opcion.mesas), "zona": opcion.zona},

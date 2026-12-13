@@ -15,6 +15,7 @@ from citas.agentes.comun import DIAS, cuando, es_si
 from citas.datos import reservas
 from citas.datos.horario import horario
 from citas.datos.reservas import MesaOcupada
+from citas.integraciones import calendario
 from citas.dominio.horario import PASO, TZ, inicios
 from citas.dominio.mesas import Zona, huecos, mesas_para
 
@@ -123,6 +124,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
                 )
         except MesaOcupada:
             return "Justo se acaba de ocupar esa mesa. Ofrece otra hora con buscar_huecos."
+        calendario.en_segundo_plano(calendario.reflejar(pool.connection, reserva_id))
         return f"Reserva #{reserva_id} guardada: {comensales} personas {cuando(inicio)}, {opcion.zona}."
 
     @tool
@@ -140,7 +142,9 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
             return f"El cliente no ha confirmado. Ha respondido: «{respuesta}». La reserva sigue en pie."
 
         async with pool.connection() as conn:
-            cancelada, _event_id = await reservas.cancelar(conn, reserva_id, chat_id)  # event_id: paso de Calendar
+            cancelada, event_id = await reservas.cancelar(conn, reserva_id, chat_id)
+        if cancelada:
+            calendario.en_segundo_plano(calendario.reflejar_cancelada(event_id))
         return f"Reserva #{reserva_id} cancelada." if cancelada else "No se ha podido cancelar: ya no existe."
 
     @tool
@@ -198,6 +202,7 @@ def crear_herramientas(pool: AsyncConnectionPool) -> list[BaseTool]:
                 await reservas.mover(conn, r.id, opcion, inicio, dia.duracion, personas)
         except MesaOcupada:
             return "Justo se acaba de ocupar esa mesa. Ofrece otra hora con buscar_huecos."
+        calendario.en_segundo_plano(calendario.reflejar(pool.connection, r.id))
         return f"Reserva #{r.id} cambiada: {personas} personas {cuando(inicio)}, {opcion.zona}."
 
     return [buscar_huecos, mis_reservas, reservar, cancelar_reserva, modificar_reserva]

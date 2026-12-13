@@ -133,7 +133,7 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     """Reservas con sus mesas y zona, filtradas por un trozo de where (siempre con parámetros %s)."""
     cur = await conn.execute(
         f"""
-        select r.id, r.chat_id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas, r.email,
+        select r.id, r.chat_id, r.nombre, r.comensales, lower(r.periodo) as inicio, upper(r.periodo) as fin, r.notas, r.email, r.event_id,
                array_agg(rm.mesa_id order by rm.mesa_id) as mesas, min(m.zona) as zona
         from reservas r
         join reserva_mesas rm on rm.reserva_id = r.id
@@ -147,10 +147,15 @@ async def _listar(conn: AsyncConnection, filtro: str, params: tuple) -> list[Res
     return [
         Reserva(
             f["id"], f["chat_id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), f["fin"].astimezone(TZ),
-            tuple(f["mesas"]), f["zona"], f["notas"], f["email"],
+            tuple(f["mesas"]), f["zona"], f["notas"], f["email"], f["event_id"],
         )
         for f in await cur.fetchall()
     ]
+
+
+async def una(conn: AsyncConnection, reserva_id: int) -> Reserva | None:
+    lista = await _listar(conn, "r.id = %s", (reserva_id,))
+    return lista[0] if lista else None
 
 
 async def de_cliente(conn: AsyncConnection, chat_id: int) -> list[Reserva]:

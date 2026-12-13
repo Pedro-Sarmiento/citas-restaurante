@@ -27,6 +27,7 @@ class Reserva:
     zona: Zona
     notas: str
     email: str | None = None  # si reservó por la web
+    event_id: str | None = None  # su evento en Google Calendar, si ya se ha creado
 
 
 @dataclass(frozen=True)

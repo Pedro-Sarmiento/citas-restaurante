@@ -20,6 +20,7 @@ from citas.datos import horario as horario_bd
 from citas.datos import reservas
 from citas.datos.reservas import MesaOcupada
 from citas.dominio.horario import DEFECTO, TZ, Cambio, Dia, Turno, cabe, horario_del_dia
+from citas.integraciones import calendario
 from citas.dominio.recolocar import DIAS_MAXIMOS, Movimiento, recolocar
 
 log = logging.getLogger(__name__)
@@ -181,6 +182,7 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool, avisar: Avisar) -> list[B
 
         Devuelve un texto de error para el LLM si no se ha podido, o None si todo ha ido bien.
         """
+        cancelados: list[str | None] = []  # event_id de las que se cancelan, para marcarlas en Calendar
         try:
             async with pool.connection() as conn, conn.transaction():
                 await guardar(conn)
@@ -188,11 +190,16 @@ def crear_herramientas_jefe(pool: AsyncConnectionPool, avisar: Avisar) -> list[B
                     if m.opcion:
                         await reservas.mover(conn, m.reserva.id, m.opcion, m.inicio, m.duracion)
                     else:
-                        await reservas.borrar(conn, m.reserva.id)
+                        cancelados.append(await reservas.borrar(conn, m.reserva.id))
         except MesaOcupada:
             # ponytail: alguien ha reservado mientras el jefe confirmaba; se deshace todo y se le pide repetir.
             return "Mientras confirmabas ha entrado una reserva nueva y el plan ya no vale. No se ha guardado nada: vuelve a pedírmelo."
-        for m in movimientos:  # después del commit: solo se avisa de lo que de verdad ha cambiado
+        for m in movimientos:  # después del commit: Calendar y avisos solo de lo que de verdad ha cambiado
+            if m.opcion:
+                calendario.en_segundo_plano(calendario.reflejar(pool.connection, m.reserva.id))
+        for event_id in cancelados:
+            calendario.en_segundo_plano(calendario.reflejar_cancelada(event_id))
+        for m in movimientos:
             if m.reserva.chat_id is None:
                 # ponytail: las reservas de la web no reciben aviso; llegará cuando haya envío de correo.
                 continue

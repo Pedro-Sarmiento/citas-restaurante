@@ -6,7 +6,14 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
+from citas import config
 from citas.config import DATABASE_URL
+
+
+@pytest.fixture(autouse=True)
+def sin_calendar(monkeypatch):
+    """Los tests no escriben en el Google Calendar de verdad aunque el .env tenga CALENDAR_ID."""
+    monkeypatch.setattr(config, "CALENDAR_ID", "")
 
 
 @pytest.fixture

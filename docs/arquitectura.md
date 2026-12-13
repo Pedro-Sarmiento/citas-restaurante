@@ -12,7 +12,7 @@ src/citas/
 ├── dominio/         reglas del restaurante, Python puro
 ├── datos/           SQL a mano, la única capa que habla con Postgres
 ├── agentes/         LangGraph: grafo común (grafo.py), un agente por rol (clientes, jefe), sus herramientas y prompts
-├── integraciones/   transcripción de audio (Parakeet); Google Calendar (MCP) pendiente
+├── integraciones/   transcripción de audio (Parakeet); Google Calendar por el MCP oficial de Google
 ├── telegram/        el canal: recibe mensajes, /boss del jefe, envía cada mensaje a su agente
 └── web/             la web de reservas: API pequeña (Starlette) y la página estática (`uv run citas-web`)
 ```
@@ -60,7 +60,9 @@ Dónde va cada cambio: una regla del negocio va en `dominio`, una consulta en `d
 | Memoria de conversación en Postgres (checkpointer de LangGraph), por `chat_id` | Entiende "el martes" porque recuerda de qué se estaba hablando. |
 | Notas de voz transcritas en local con Parakeet (`parakeet-tdt-0.6b-v3` con `parakeet-mlx`), para jefe y clientes | Sin API ni coste por audio, y entiende español con puntuación. El bot responde primero "He entendido: «…»" y luego pasa el texto a su agente por el mismo camino que un mensaje escrito; si la transcripción falla, se ve antes de que el agente actúe. Máximo 2 minutos por audio: se transcribe uno cada vez y un audio largo haría esperar a los demás. Parakeet Ultra no carga en MLX: queda para cuando haya GPU NVIDIA. |
 | Evals con herramientas falsas y el reloj parado (`evals/`) | Prueban lo que decide el LLM (qué herramienta, con qué argumentos, sin inventar horas), no la BD, que ya tiene sus tests. Las herramientas falsas copian el esquema de las reales y devuelven texto fijo, así cada tirada ve el mismo restaurante y se puede comparar un prompt o un modelo con otro. Cada caso se repite varias veces porque el LLM no siempre responde igual. Se comprueba con reglas, sin un LLM juez: más barato y sin dudas sobre quién juzga al juez. |
-| Google Calendar como espejo, no como fuente de verdad | La verdad está en Postgres; si Calendar falla, la reserva se deshace. |
+| Google Calendar como espejo, no como fuente de verdad | La verdad está en Postgres. Se refleja después de guardar y en segundo plano: el cliente no espera a Google. Si Google falla, 2 reintentos (1 s y 3 s) y luego queda en el log; la reserva sigue en pie. |
+| MCP oficial de Google (`calendarmcp.googleapis.com`) llamado desde código, no por el LLM | Reflejar una reserva no necesita decidir nada. Un solo punto habla con Google: `integraciones/calendario._llamar`. OAuth propio con refresh token (`google-token.json`). |
+| Las cancelaciones se marcan ("❌ CANCELADA", gris, hueco libre), no se borran | `delete_event` pide la aprobación de una persona en mitad de la llamada y un bot no puede darla. Además queda el historial. |
 | Web: el plano es la reserva | Eliges día, hora y personas; las mesas libres se encienden y al tocar una se abre la comanda. La web no usa el LLM: va directa a `datos` y `dominio` por una API de cuatro rutas (`web/app.py`). |
 | Cliente web identificado por email | `reservas.chat_id` pasa a opcional y hay columna `email`; la BD exige uno de los dos (`de_alguien`). Sin cuentas ni login: para cambiar o cancelar, hoy hay que llamar. A las reservas web no se les avisa si el jefe las recoloca, porque aún no se envía correo. |
 | En la web el cliente elige mesa, pero sin desperdiciar | `dominio.mesas.elegibles`: las libres que caben, como mucho del tamaño libre siguiente al justo (una pareja ve mesas de 2 o de 4, nunca la de 8). La primera es la que elegiría `mesas_para`, así que web y bot no se contradicen. El servidor vuelve a comprobarlo al reservar y la BD sigue impidiendo la doble reserva. |
