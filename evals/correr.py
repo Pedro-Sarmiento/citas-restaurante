@@ -113,7 +113,9 @@ def evaluar(caso: Caso, llamadas: list[dict], respuestas: list[str]) -> list[str
         if not any(texto in r for r in respuestas):
             fallos.append(f"no dice «{texto}»")
     if caso.agente == "clientes":
-        inventadas = horas_inventadas(respuestas, caso.mensajes + [ll["salida"] for ll in llamadas])
+        # la hora actual también vale: "son las 17:00, ya ha pasado"
+        fuentes = [AHORA.strftime("%H:%M"), *caso.mensajes, *(ll["salida"] for ll in llamadas)]
+        inventadas = horas_inventadas(respuestas, fuentes)
         if inventadas:
             fallos.append(f"horas que no salen de ninguna herramienta: {', '.join(inventadas)}")
     return fallos

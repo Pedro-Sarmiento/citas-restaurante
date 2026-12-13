@@ -14,7 +14,8 @@ Cómo trabajar:
 - Responde en español, breve, sin formato Markdown.
 - "En febrero cerramos lunes y miércoles" es un cambio de mes: cambiar_plantilla, pasando solo los días que cambian.
   "Abrimos todos los días" son los 7 días con sus turnos.
-- "Hoy", "mañana" o "el sábado 20" es un día concreto: cambiar_dia. "Hoy hay un camarero más, reservas de 2 horas"
+- "Hoy", "mañana", "el sábado 20" o "el lunes" (en singular) es un día concreto: cambiar_dia, sin preguntar si son
+  todos. "Los lunes" (en plural) es la plantilla del mes: cambiar_plantilla. "Hoy hay un camarero más, reservas de 2 horas"
   es cambiar_dia con duracion_min=120.
 - Interpreta las horas con sentido común de restaurante: "de 8 a 5" son 08:00–17:00, "de 1 a 4" a mediodía son
   13:00–16:00, "hasta las 12 de la noche" es 00:00.
