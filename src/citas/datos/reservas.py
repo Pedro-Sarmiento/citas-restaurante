@@ -1,0 +1,133 @@
+"""Reservas y mesas en Postgres, con SQL a mano.
+
+Las funciones reciben la conexión y no hacen commit por su cuenta: así quien llama puede meter varias
+operaciones en una misma transacción (p. ej. guardar la reserva y crear el evento de Calendar, o nada).
+"""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from psycopg import AsyncConnection
+from psycopg.errors import ExclusionViolation
+from psycopg.types.range import Range
+
+from citas.dominio.horario import TZ
+from citas.dominio.mesas import Opcion, Periodo, Zona
+
+
+class MesaOcupada(Exception):
+    """Otra reserva ha cogido alguna de esas mesas entre que miramos y guardamos."""
+
+
+@dataclass(frozen=True)
+class Reserva:
+    id: int
+    nombre: str
+    comensales: int
+    inicio: datetime  # en hora de Madrid
+    mesas: tuple[int, ...]
+    zona: Zona
+    notas: str
+
+
+async def opciones(conn: AsyncConnection) -> list[Opcion]:
+    """Todas las mesas sueltas y todas las combinaciones permitidas."""
+    cur = await conn.execute("""
+        select array[m.id] as mesas, m.plazas, m.zona
+        from mesas m
+        union all
+        select array_agg(cm.mesa_id order by cm.mesa_id), c.plazas, min(m.zona)
+        from combinaciones c
+        join combinacion_mesas cm on cm.combinacion_id = c.id
+        join mesas m on m.id = cm.mesa_id
+        group by c.id
+    """)
+    return [Opcion(tuple(f["mesas"]), f["plazas"], f["zona"]) for f in await cur.fetchall()]
+
+
+async def ocupadas(conn: AsyncConnection, desde: datetime, hasta: datetime) -> dict[int, list[Periodo]]:
+    """{mesa_id: [periodos reservados]} de las reservas que tocan el intervalo [desde, hasta)."""
+    cur = await conn.execute(
+        "select mesa_id, periodo from reserva_mesas where periodo && tstzrange(%s, %s)",
+        (desde, hasta),
+    )
+    out: dict[int, list[Periodo]] = {}
+    for f in await cur.fetchall():
+        out.setdefault(f["mesa_id"], []).append((f["periodo"].lower, f["periodo"].upper))
+    return out
+
+
+async def crear(
+    conn: AsyncConnection,
+    chat_id: int,
+    nombre: str,
+    comensales: int,
+    opcion: Opcion,
+    inicio: datetime,
+    duracion: timedelta,
+    notas: str = "",
+) -> int:
+    """Guarda la reserva y sus mesas. Devuelve el id. Lanza MesaOcupada si alguna ya no está libre."""
+    periodo = Range(inicio, inicio + duracion, "[)")
+    try:
+        # Transacción propia: la reserva y sus mesas se guardan juntas o no se guarda nada.
+        # Si quien llama ya tiene una transacción abierta, esto es un savepoint dentro de ella.
+        async with conn.transaction():
+            cur = await conn.execute(
+                "insert into reservas (chat_id, nombre, comensales, periodo, notas)"
+                " values (%s, %s, %s, %s, %s) returning id",
+                (chat_id, nombre, comensales, periodo, notas),
+            )
+            reserva_id = (await cur.fetchone())["id"]
+            for mesa_id in opcion.mesas:
+                await conn.execute(
+                    "insert into reserva_mesas (reserva_id, mesa_id, periodo) values (%s, %s, %s)",
+                    (reserva_id, mesa_id, periodo),
+                )
+    except ExclusionViolation as e:
+        raise MesaOcupada from e
+    return reserva_id
+
+
+async def guardar_event_id(conn: AsyncConnection, reserva_id: int, event_id: str) -> None:
+    await conn.execute("update reservas set event_id = %s where id = %s", (event_id, reserva_id))
+
+
+async def de_cliente(conn: AsyncConnection, chat_id: int) -> list[Reserva]:
+    """Las reservas futuras de ese chat, de la más próxima a la más lejana."""
+    cur = await conn.execute(
+        """
+        select r.id, r.nombre, r.comensales, lower(r.periodo) as inicio, r.notas,
+               array_agg(rm.mesa_id order by rm.mesa_id) as mesas, min(m.zona) as zona
+        from reservas r
+        join reserva_mesas rm on rm.reserva_id = r.id
+        join mesas m on m.id = rm.mesa_id
+        where r.chat_id = %s and lower(r.periodo) > now()
+        group by r.id
+        order by inicio
+        """,
+        (chat_id,),
+    )
+    return [
+        Reserva(
+            f["id"], f["nombre"], f["comensales"], f["inicio"].astimezone(TZ), tuple(f["mesas"]), f["zona"],
+            f["notas"],
+        )
+        for f in await cur.fetchall()
+    ]
+
+
+async def cancelar(conn: AsyncConnection, reserva_id: int, chat_id: int) -> tuple[bool, str | None]:
+    """Borra una reserva futura de ese chat. Devuelve (borrada, event_id para quitarla de Calendar).
+
+    Filtrar por chat_id es la seguridad: un cliente solo puede cancelar sus reservas, diga lo que diga al LLM.
+    Sus filas de reserva_mesas se borran solas (on delete cascade) y las mesas quedan libres.
+    """
+    cur = await conn.execute(
+        "delete from reservas where id = %s and chat_id = %s and lower(periodo) > now() returning event_id",
+        (reserva_id, chat_id),
+    )
+    fila = await cur.fetchone()
+    if fila is None:
+        return False, None
+    return True, fila["event_id"]

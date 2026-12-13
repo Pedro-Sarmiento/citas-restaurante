@@ -8,12 +8,12 @@ configura el horario del mes por audio.
 ```
 src/citas/
 ├── config.py        lee el .env; el resto importa de aquí
-├── main.py          arranque                                   (pendiente)
+├── main.py          arranque: junta las piezas (`uv run citas`)
 ├── dominio/         reglas del restaurante, Python puro
 ├── datos/           SQL a mano, la única capa que habla con Postgres
 ├── agentes/         LangGraph: grafos, herramientas, prompts    (pendiente)
 ├── integraciones/   Google Calendar (MCP), transcripción       (pendiente)
-└── telegram/        el canal: handlers, /login, enrutado       (pendiente)
+└── telegram/        el canal: recibe y responde mensajes
 ```
 
 Una carpeta se crea cuando llega su primer código, no antes.
@@ -40,7 +40,10 @@ Dónde va cada cambio: una regla del negocio va en `dominio`, una consulta en `d
 | Decisión | Por qué |
 |---|---|
 | Telegram en vez de WhatsApp | La cuenta de Meta Business daba más trabajo que la app. Los agentes no dependen del canal. |
-| Postgres con `EXCLUDE USING gist (mesa_id WITH =, periodo WITH &&)` | La BD impide reservar dos veces la misma mesa, aunque el LLM se equivoque o dos clientes reserven a la vez. |
+| `EXCLUDE USING gist (mesa_id WITH =, periodo WITH &&)` en `reserva_mesas` | La BD impide reservar dos veces la misma mesa, aunque el LLM se equivoque o dos clientes reserven a la vez. Va en la tabla intermedia para que también cubra las mesas juntas. |
+| Mesas juntas solo en combinaciones predefinidas (`combinaciones`) | Juntar mesas cualesquiera no es realista: pueden estar en puntas opuestas del salón. Las plazas de una combinación van aparte porque no siempre son la suma. |
+| Asignación: menos plazas vacías, y a igualdad menos mesas | No se juntan mesas si una sola basta. No optimiza la noche entera (límite conocido, anotado en `dominio/mesas.py`). |
+| Zona (interior/terraza) en cada mesa | El cliente puede pedir una zona; si no la pide, vale cualquiera. |
 | SQL a mano, sin ORM | Pocas tablas; el SQL se lee directamente. |
 | Horario: cambio del día > plantilla del mes > defecto | El jefe configura meses y excepciones sin tocar código. La prioridad se resuelve en un solo sitio (`dominio.horario.horario_del_dia`). |
 | `Dia` (completo) y `Cambio` (parcial) como clases separadas | Lo que llega a calcular huecos siempre está completo; el `None` de "no cambia" solo existe en `Cambio`. |
