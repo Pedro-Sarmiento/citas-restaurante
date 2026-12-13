@@ -1,6 +1,7 @@
 """Utilidades compartidas por los tests. pytest carga este fichero solo."""
 
 import asyncio
+import os
 
 import psycopg
 import pytest
@@ -29,6 +30,8 @@ def en_bd():
             try:
                 conn = await psycopg.AsyncConnection.connect(DATABASE_URL, row_factory=dict_row)
             except psycopg.OperationalError:
+                if os.getenv("CI"):  # en CI no vale saltarse los tests de BD: que falle
+                    raise
                 pytest.skip("Postgres no está levantado")
             # Transacción exterior que siempre se deshace. Las transaction() del código pasan a ser savepoints
             # dentro de ella; sin esto, la primera haría commit de verdad y dejaría datos en la BD.

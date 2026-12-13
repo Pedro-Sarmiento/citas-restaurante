@@ -1,54 +1,58 @@
-# Casa Pit · reservas con agentes
+# Casa Pit · restaurant bookings with agents
 
-Bot de Telegram y web para reservar mesa en un restaurante. Los clientes reservan **hablando** (texto o voz) con un
-agente; el jefe cambia el horario igual, y las reservas afectadas se recolocan solas.
+[![tests](https://github.com/Pedro-Sarmiento/citas-restaurante/actions/workflows/tests.yml/badge.svg)](https://github.com/Pedro-Sarmiento/citas-restaurante/actions/workflows/tests.yml)
 
-![Vídeo de la demo](docs/video/portada.jpg)
+A Telegram bot and a website for booking a table at a restaurant. Customers book by **talking** (text or voice)
+to an agent; the owner changes opening hours the same way, and affected bookings are moved automatically.
+The bot speaks Spanish.
 
-**[▶ Demo de la web (44 s)](docs/video/casa-pit-demo-web.mp4)**
+![Demo video](docs/video/portada.jpg)
+
+**[▶ Website demo (44 s)](docs/video/casa-pit-demo-web.mp4)**
 
 ```mermaid
 flowchart LR
-    cliente([Cliente]) --> tg[Telegram]
-    cliente --> web[Web]
-    jefe([Jefe]) --> tg
-    tg --> agentes{{Agentes LangGraph<br/>+ Claude Haiku}}
-    agentes --> db[(Postgres)]
+    customer([Customer]) --> tg[Telegram]
+    customer --> web[Website]
+    owner([Owner]) --> tg
+    tg --> agents{{LangGraph agents<br/>+ Claude Haiku}}
+    agents --> db[(Postgres)]
     web --> db
-    caja[Caja / TPV] --> db
-    db -.->|espejo| cal[Google Calendar]
+    pos[POS / till] --> db
+    db -.->|mirror| cal[Google Calendar]
 ```
 
-## Qué hace
+## What it does
 
-- **Clientes** reservan, cambian y cancelan por Telegram (voz transcrita en local con Parakeet) o en la web, sobre
-el plano del salón.
-- **El jefe** cambia el horario por Telegram y ve qué reservas se mueven antes de confirmar.
-- **Caja**: el ticket se asocia solo a su reserva. Con eso se pide valoración, se bloquea a quien falta 3 veces y
-se regala un 20 % cada 10 visitas.
-- **Google Calendar** refleja las reservas por el MCP oficial.
+- **Customers** book, change and cancel over Telegram (voice transcribed locally with Parakeet) or on the website,
+  on the floor plan.
+- **The owner** changes opening hours over Telegram and sees which bookings will move before confirming.
+- **Till (POS)**: each receipt is linked to its booking automatically. That drives feedback requests, blocks
+  customers after 3 no-shows and gives a 20% discount every 10 visits.
+- **Google Calendar** mirrors bookings through Google's official MCP server.
 
-## Decisiones
+## Design decisions
 
-- **La base de datos impide la doble reserva**, no el LLM (`EXCLUDE USING gist`).
-- **Nada se escribe sin un "sí"**: las herramientas que escriben paran el grafo con `interrupt()`.
-- **Quién es jefe lo decide el código**: dos agentes con herramientas distintas.
-- **Calendar es un espejo**: si Google cae, la reserva sigue en pie.
+- **The database prevents double bookings**, not the LLM (`EXCLUDE USING gist`).
+- **Nothing is written without a "yes"**: tools that write pause the graph with `interrupt()`.
+- **Code decides who the owner is**: two agents with different tools.
+- **Calendar is a mirror**: if Google is down, the booking still stands.
 
-## Calidad
+## Quality
 
-- **Tests** contra Postgres real.
-- **Evals** con el LLM de verdad.
+- **Tests** against a real Postgres, in CI on every push.
+- **Evals** with the real LLM.
 
-## Ejecutarlo
+## Running it
 
-macOS con Apple Silicon, Docker y [uv](https://docs.astral.sh/uv/).
+macOS (Apple Silicon) or Linux, with Docker, ffmpeg and [uv](https://docs.astral.sh/uv/). Voice uses the same
+Parakeet model on both: on the Mac GPU with MLX, on the CPU with ONNX on Linux.
 
 ```bash
-cp .env.example .env        # token de @BotFather, API key de Anthropic, código del jefe
+cp .env.example .env        # @BotFather token, Anthropic API key, owner code
 docker compose up -d        # Postgres
-uv run citas                # el bot
-uv run citas-web            # la web en http://localhost:8000
+uv run citas                # the bot
+uv run citas-web            # the website at http://localhost:8000
 ```
 
-Python 3.12 · LangGraph · Claude Haiku · Postgres · python-telegram-bot · Starlette · Parakeet (MLX)
+Python 3.12 · LangGraph · Claude Haiku · Postgres · python-telegram-bot · Starlette · Parakeet (MLX / ONNX)

@@ -1,15 +1,19 @@
 """Audio a texto con Parakeet (NVIDIA), en local: sin API, sin coste por audio.
 
-parakeet-tdt-0.6b-v3 entiende 25 idiomas europeos, español incluido, y pone puntuación.
-parakeet-mlx lo ejecuta en la GPU de los Mac con Apple Silicon y usa ffmpeg para leer el audio (el .ogg de Telegram).
+parakeet-tdt-0.6b-v3 entiende 25 idiomas europeos, español incluido, y pone puntuación. Mismo modelo en los dos sitios:
+- Mac con Apple Silicon: parakeet-mlx, en la GPU.
+- Linux (y el resto): onnx-asr, en la CPU. Solo lee WAV, así que ffmpeg pasa antes el .ogg de Telegram a WAV.
+Las dos usan ffmpeg para leer el audio.
 """
 
 import asyncio
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
 
 MODELO = "mlx-community/parakeet-tdt-0.6b-v3"
+MODELO_ONNX = "nemo-parakeet-tdt-0.6b-v3"
 # Un solo hilo para todo lo de MLX: el modelo solo se puede usar desde el hilo que lo cargó ("There is no
 # Stream(cpu, 1) in current thread"). Además pone los audios en cola, uno cada vez.
 _hilo = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parakeet")
@@ -21,10 +25,24 @@ async def _en_hilo(funcion):
 
 @cache
 def _modelo():
-    # Se carga una vez y queda en memoria mientras viva el proceso (la primera descarga baja ~1,2 GB).
-    from parakeet_mlx import from_pretrained  # import aquí: los tests que no transcriben no cargan MLX
+    """Función audio -> texto. Se carga una vez y queda en memoria mientras viva el proceso (la primera vez descarga el modelo)."""
+    # imports aquí: los tests que no transcriben no cargan ningún modelo
+    try:
+        from parakeet_mlx import from_pretrained
+    except ImportError:  # no es un Mac con Apple Silicon: pyproject instala onnx-asr en su lugar
+        import onnx_asr
 
-    return from_pretrained(MODELO)
+        modelo = onnx_asr.load_model(MODELO_ONNX)
+        return lambda ruta: modelo.recognize(_a_wav(ruta))
+    modelo = from_pretrained(MODELO)
+    return lambda ruta: modelo.transcribe(ruta).text
+
+
+def _a_wav(ruta: Path) -> str:
+    """WAV de 16 kHz mono al lado del audio (el bot lo guarda en una carpeta temporal que se borra entera)."""
+    wav = ruta.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(ruta), "-ac", "1", "-ar", "16000", str(wav)], check=True)
+    return str(wav)
 
 
 async def cargar() -> None:
@@ -35,5 +53,4 @@ async def cargar() -> None:
 async def transcribir(ruta: Path) -> str:
     """Texto del audio, o "" si no se ha entendido nada."""
     # En otro hilo: transcribir tarda unos segundos y bloquearía el bot entero mientras tanto.
-    resultado = await _en_hilo(lambda: _modelo().transcribe(ruta))
-    return resultado.text.strip()
+    return (await _en_hilo(lambda: _modelo()(ruta))).strip()

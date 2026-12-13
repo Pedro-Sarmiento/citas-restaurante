@@ -1,0 +1,26 @@
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: citas
+          POSTGRES_PASSWORD: citas
+          POSTGRES_DB: citas
+        ports: ["5433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://citas:citas@localhost:5433/citas
+      CI: "true"  # conftest: without Postgres the DB tests fail instead of being skipped
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get install -y -qq ffmpeg
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/schema.sql
+      - run: uv sync --frozen
+      - run: uv run pytest -q   # no LLM calls: the graph runs against a fake model
