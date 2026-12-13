@@ -17,6 +17,8 @@ fuera, el sistema las recoloca solo y avisa a cada cliente.
   cada reserva.
 - **Web** con el plano del salón: eliges día, hora y personas, se encienden las mesas libres y al tocar una se
   abre la comanda.
+- **Caja (TPV)**: al cerrar la cuenta, el ticket se asocia solo a la reserva. Con eso, el bot pide una valoración,
+  bloquea a quien no se presenta 3 veces y regala un 20 % cada 10 visitas.
 - **Google Calendar** como espejo de las reservas, por el MCP oficial de Google.
 
 ## Stack
