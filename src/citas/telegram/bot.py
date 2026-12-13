@@ -1,7 +1,7 @@
 """Canal Telegram: recibe mensajes, se los pasa a quien responde y devuelve la respuesta.
 
-No sabe nada de reservas ni de agentes. Recibe una función `responder(chat_id, texto) -> respuesta` desde
-main.py; hoy es un eco y mañana será el agente, sin tocar este fichero.
+No sabe nada de reservas ni de agentes. main.py le da una función que, al arrancar, devuelve
+`responder(chat_id, texto) -> respuesta` (el agente); este fichero solo la llama.
 """
 
 import logging
@@ -47,9 +47,21 @@ async def _texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(respuesta)
 
 
-def crear_app(token: str, responder: Responder) -> Application:
-    app = Application.builder().token(token).build()
-    app.bot_data["responder"] = responder
+def crear_app(
+    token: str,
+    al_arrancar: Callable[[], Awaitable[Responder]],
+    al_parar: Callable[[], Awaitable[None]],
+) -> Application:
+    """al_arrancar se ejecuta ya dentro del bucle async, antes del primer mensaje: ahí se abre la BD y se monta
+    el agente. al_parar se ejecuta al cerrar (Ctrl+C)."""
+
+    async def post_init(app: Application) -> None:
+        app.bot_data["responder"] = await al_arrancar()
+
+    async def post_shutdown(app: Application) -> None:
+        await al_parar()
+
+    app = Application.builder().token(token).post_init(post_init).post_shutdown(post_shutdown).build()
     app.add_handler(CommandHandler("start", _start))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, _texto))  # texto normal, no /comandos
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, _audio))  # notas de voz y archivos de audio
