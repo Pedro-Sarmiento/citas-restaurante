@@ -1,7 +1,7 @@
 # Arquitectura
 
 Bot de reservas de un restaurante por Telegram. Los clientes reservan, cambian y cancelan hablando con un agente; el jefe
-configura el horario hablando con otro (por texto; audio pendiente).
+configura el horario hablando con otro. Los dos pueden escribir o mandar notas de voz.
 
 ## Capas
 
@@ -12,9 +12,12 @@ src/citas/
 ├── dominio/         reglas del restaurante, Python puro
 ├── datos/           SQL a mano, la única capa que habla con Postgres
 ├── agentes/         LangGraph: grafo común (grafo.py), un agente por rol (clientes, jefe), sus herramientas y prompts
-├── integraciones/   Google Calendar (MCP), transcripción       (pendiente)
-└── telegram/        el canal: recibe mensajes, /boss del jefe, envía cada mensaje a su agente
+├── integraciones/   transcripción de audio (Parakeet); Google Calendar (MCP) pendiente
+├── telegram/        el canal: recibe mensajes, /boss del jefe, envía cada mensaje a su agente
+└── web/             la web de reservas: API pequeña (Starlette) y la página estática (`uv run citas-web`)
 ```
+
+Fuera de `src/`, `evals/` tiene conversaciones de prueba para los agentes con el LLM de verdad (ver Ejecutar).
 
 Una carpeta se crea cuando llega su primer código, no antes.
 
@@ -25,12 +28,14 @@ Las importaciones solo apuntan hacia dentro:
 ```
 telegram  →  agentes  →  datos  →  dominio
                 ↘ integraciones
+web  ──────────────────→  datos  →  dominio
 ```
 
 - `dominio` no importa nada del proyecto, así que sus tests no necesitan Docker.
 - `datos` traduce filas a tipos del dominio y viceversa. No decide reglas.
 - `agentes` no sabe qué canal usa. Añadir WhatsApp sería otra carpeta junto a `telegram/`.
 - `telegram` no contiene SQL ni lógica de reservas.
+- `telegram` no importa `integraciones`: `main.py` le pasa la transcripción en `Servicios`, igual que los agentes.
 
 Dónde va cada cambio: una regla del negocio va en `dominio`, una consulta en `datos`, lo que el agente puede hacer en
 `agentes` y cómo llega o sale un mensaje en `telegram`.
@@ -53,14 +58,38 @@ Dónde va cada cambio: una regla del negocio va en `dominio`, una consulta en `d
 | El aviso al cliente se apunta en su conversación (`anotar`) | Si responde "me viene mal", su agente sabe de qué reserva habla y usa `modificar_reserva`. |
 | Confirmación con `interrupt()` de LangGraph antes de escribir | Nada se reserva, cancela o cambia de horario sin un "sí" explícito. |
 | Memoria de conversación en Postgres (checkpointer de LangGraph), por `chat_id` | Entiende "el martes" porque recuerda de qué se estaba hablando. |
+| Notas de voz transcritas en local con Parakeet (`parakeet-tdt-0.6b-v3` con `parakeet-mlx`), para jefe y clientes | Sin API ni coste por audio, y entiende español con puntuación. El bot responde primero "He entendido: «…»" y luego pasa el texto a su agente por el mismo camino que un mensaje escrito; si la transcripción falla, se ve antes de que el agente actúe. Máximo 2 minutos por audio: se transcribe uno cada vez y un audio largo haría esperar a los demás. Parakeet Ultra no carga en MLX: queda para cuando haya GPU NVIDIA. |
+| Evals con herramientas falsas y el reloj parado (`evals/`) | Prueban lo que decide el LLM (qué herramienta, con qué argumentos, sin inventar horas), no la BD, que ya tiene sus tests. Las herramientas falsas copian el esquema de las reales y devuelven texto fijo, así cada tirada ve el mismo restaurante y se puede comparar un prompt o un modelo con otro. Cada caso se repite varias veces porque el LLM no siempre responde igual. Se comprueba con reglas, sin un LLM juez: más barato y sin dudas sobre quién juzga al juez. |
 | Google Calendar como espejo, no como fuente de verdad | La verdad está en Postgres; si Calendar falla, la reserva se deshace. |
+| Web: el plano es la reserva | Eliges día, hora y personas; las mesas libres se encienden y al tocar una se abre la comanda. La web no usa el LLM: va directa a `datos` y `dominio` por una API de cuatro rutas (`web/app.py`). |
+| Cliente web identificado por email | `reservas.chat_id` pasa a opcional y hay columna `email`; la BD exige uno de los dos (`de_alguien`). Sin cuentas ni login: para cambiar o cancelar, hoy hay que llamar. A las reservas web no se les avisa si el jefe las recoloca, porque aún no se envía correo. |
+| En la web el cliente elige mesa, pero sin desperdiciar | `dominio.mesas.elegibles`: las libres que caben, como mucho del tamaño libre siguiente al justo (una pareja ve mesas de 2 o de 4, nunca la de 8). La primera es la que elegiría `mesas_para`, así que web y bot no se contradicen. El servidor vuelve a comprobarlo al reservar y la BD sigue impidiendo la doble reserva. |
+| Plano en SVG dibujado a mano, sin Blender ni vídeo | La geometría sale de `docs/plano-casa-pit.jpeg` y vive en `plano.js` (es dibujo, no regla). En el móvil se gira 90° para que las mesas sean más grandes que un dedo. Las mesas son botones con su etiqueta y se usan con teclado. Las animaciones (entrada con zoom, mesas que se encienden desde la puerta, comanda, ticket) son CSS y se apagan con `prefers-reduced-motion`. Desde las 19:00 el plano pasa a modo noche. |
 
 ## Ejecutar
 
 ```bash
 docker compose up -d   # Postgres en el puerto 5433
 uv run pytest          # tests; los de BD se saltan si Postgres no está levantado
+uv run citas-web       # la web en http://localhost:8000 (WEB_PORT para cambiarlo)
 ```
+
+Una BD creada antes de la web necesita la migración de las reservas por email:
+
+```bash
+docker compose exec -T db psql -U citas citas < sql/migraciones/001_reservas_web.sql
+```
+
+Evals (llaman a Anthropic, cuestan dinero; no necesitan Postgres):
+
+```bash
+uv run python -m evals.correr                          # todos los casos, 3 veces cada uno
+uv run python -m evals.correr --veces 1 --solo jefe    # un subconjunto
+uv run python -m evals.correr --modelo claude-sonnet-5-5 --etiqueta sonnet
+```
+
+Imprime aciertos por caso y tokens gastados, y guarda la tirada en `evals/resultados/` para compararla con la
+siguiente. Los casos están en `evals/casos.py`; añadir uno es añadir un `Caso(...)`.
 
 ## Ideas para más adelante
 
